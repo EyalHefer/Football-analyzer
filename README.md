@@ -4,7 +4,7 @@
 
 Turns broadcast football footage into a tactical map, showing covered and open space, and which passing lanes are open or blocked.
 
-**Status:** early development. Today it finds the players, goalkeepers, referees and ball in a clip, and follows each person with a stable id. The [plan](docs/plan.md) lists what comes next.
+**Status:** early development. Today it follows every person in a clip with a stable id, splits the players into teams, finds the ball, and saves it all as JSON. The [plan](docs/plan.md) lists what comes next.
 
 ## Run it in Colab
 
@@ -19,19 +19,48 @@ Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 ```bash
 uv sync
 uv run football-analyzer download
-uv run football-analyzer track data/2e57b9_0.mp4 outputs/tracked.mp4 --max-frames 50
+uv run football-analyzer analyze data/2e57b9_0.mp4 outputs/sample --max-frames 50
 ```
 
-It works without a GPU, but slowly. Remove `--max-frames` to process the whole clip.
+This writes two files to `outputs/sample/`: `annotated.mp4`, the video with everything drawn on it, and `analysis.json`, the same information as data.
+
+It works without a GPU, but slowly: expect 5 to 10 seconds per frame. Remove `--max-frames` to process the whole clip.
+
+## Output format
+
+One entry per frame in `analysis.json`. Positions are in pixels.
+
+```json
+{
+  "video": {"name": "2e57b9_0.mp4", "width": 1920, "height": 1080, "fps": 25.0},
+  "teams": {"A": {"shirt_color": "#f9f9f2"}, "B": {"shirt_color": "#677176"}},
+  "frames": [
+    {
+      "frame": 0,
+      "time": 0.0,
+      "ball": {"x": 228.1, "y": 418.6, "confidence": 0.86},
+      "people": [
+        {"id": 1, "role": "player", "team": "A", "box": [1460.2, 370.1, 1496.8, 449.3], "confidence": 0.93}
+      ]
+    }
+  ]
+}
+```
+
+- `ball` is `null` when the ball wasn't found. Its `confidence` is `null` when the position was filled in between two detections.
+- `role` is `player`, `goalkeeper` or `referee`. `team` is `null` for referees.
 
 ## How it works
 
 | File | Job |
 | --- | --- |
-| `tracking.py` | Finds people and the ball (YOLO) and links them between frames (ByteTrack) |
-| `rendering.py` | Draws the boxes and ids on a frame |
-| `pipeline.py` | Reads the video, runs the two steps above on each frame, writes the result |
-| `assets.py` | Downloads the sample clip and the model |
+| `tracking.py` | Finds people (YOLO) and links them between frames (ByteTrack) |
+| `ball.py` | Finds things that look like the ball, then picks the path one real ball could take |
+| `teams.py` | Reads shirt colors and splits the players into two teams (k-means) |
+| `analysis.py` | Combines all frames into one result: roles, teams, ball. Defines the JSON |
+| `rendering.py` | Draws the result on a frame |
+| `pipeline.py` | Reads the video, runs the steps above, writes the annotated video |
+| `assets.py` | Downloads the sample clip and the models |
 | `cli.py` | The `football-analyzer` command |
 
 The reasons behind the main choices are in [docs/decisions.md](docs/decisions.md).
@@ -46,4 +75,4 @@ uv run mypy
 
 ## Credits
 
-The model and sample clip come from [roboflow/sports](https://github.com/roboflow/sports). The clip is originally from the [DFL Bundesliga Data Shootout](https://www.kaggle.com/competitions/dfl-bundesliga-data-shootout). Detection uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).
+The models and sample clip come from [roboflow/sports](https://github.com/roboflow/sports). The clip is originally from the [DFL Bundesliga Data Shootout](https://www.kaggle.com/competitions/dfl-bundesliga-data-shootout). Detection uses [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0).

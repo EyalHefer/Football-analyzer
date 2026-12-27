@@ -1,28 +1,37 @@
 import numpy as np
 
-from football_analyzer.rendering import COLOR_BY_ROLE, draw_objects
-from football_analyzer.tracking import Role, TrackedObject
+from football_analyzer.analysis import FrameAnalysis, Person
+from football_analyzer.ball import BallPosition
+from football_analyzer.rendering import COLOR_BY_TEAM, REFEREE_COLOR, draw_frame, person_color
+from football_analyzer.teams import Team
+from football_analyzer.tracking import Role
+
+BOX = (50, 30, 80, 90)
 
 
 def blank_frame() -> np.ndarray:
     return np.zeros((96, 160, 3), dtype=np.uint8)
 
 
-def test_box_is_drawn_in_the_role_color_without_changing_the_input():
+def test_box_is_drawn_in_the_team_color_without_changing_the_input():
     frame = blank_frame()
-    referee = TrackedObject(Role.REFEREE, (50, 30, 80, 90), 0.9, track_id=None)
+    player = Person(7, Role.PLAYER, Team.B, BOX, 0.9)
 
-    drawn = draw_objects(frame, [referee])
+    drawn = draw_frame(frame, FrameAnalysis([player], ball=None))
 
-    assert tuple(drawn[60, 50]) == COLOR_BY_ROLE[Role.REFEREE]
+    assert tuple(drawn[60, 50]) == COLOR_BY_TEAM[Team.B]
     assert tuple(drawn[60, 65]) == (0, 0, 0)  # the inside of the box stays clear
+    assert drawn[:27].any()  # the id is written above the box
     assert not frame.any()
 
 
-def test_track_id_is_written_for_players_but_not_for_the_ball():
-    def pixels_above_box(role: Role) -> int:
-        obj = TrackedObject(role, (50, 40, 80, 90), 0.9, track_id=7)
-        return int(np.count_nonzero(draw_objects(blank_frame(), [obj])[:37]))
+def test_referee_has_their_own_color():
+    assert person_color(Person(7, Role.REFEREE, None, BOX, 0.9)) == REFEREE_COLOR
 
-    assert pixels_above_box(Role.PLAYER) > 0
-    assert pixels_above_box(Role.BALL) == 0
+
+def test_filled_in_ball_is_drawn_thinner_than_a_detected_one():
+    def white_pixels(confidence: float | None) -> int:
+        ball = BallPosition(80, 48, confidence)
+        return int(np.count_nonzero(draw_frame(blank_frame(), FrameAnalysis([], ball))))
+
+    assert 0 < white_pixels(None) < white_pixels(0.8)

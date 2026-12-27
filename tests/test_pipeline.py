@@ -5,36 +5,48 @@ import numpy as np
 import pytest
 from conftest import FRAME_COUNT
 
-from football_analyzer.pipeline import VideoError, annotate_video
-from football_analyzer.tracking import Role, TrackedObject
+from football_analyzer.ball import BallCandidate
+from football_analyzer.pipeline import VideoError, analyze_video, render_video
+from football_analyzer.tracking import Role, TrackedPerson
 
 
 class FakeTracker:
-    """Two players in every frame, and the ball in the first frame only."""
+    """Two players in every frame."""
+
+    def track(self, frame: np.ndarray) -> list[TrackedPerson]:
+        return [
+            TrackedPerson(1, Role.PLAYER, (10, 20, 30, 80), 0.9),
+            TrackedPerson(2, Role.PLAYER, (60, 20, 80, 80), 0.9),
+        ]
+
+
+class FakeBallDetector:
+    """A ball that is missed in the third frame."""
 
     def __init__(self) -> None:
         self.calls = 0
 
-    def track(self, frame: np.ndarray) -> list[TrackedObject]:
+    def detect(self, frame: np.ndarray) -> list[BallCandidate]:
         self.calls += 1
-        objects = [
-            TrackedObject(Role.PLAYER, (10, 20, 30, 80), 0.9, track_id=1),
-            TrackedObject(Role.PLAYER, (60, 20, 80, 80), 0.9, track_id=2),
-        ]
-        if self.calls == 1:
-            objects.append(TrackedObject(Role.BALL, (100, 50, 106, 56), 0.5, track_id=3))
-        return objects
+        return [] if self.calls == 3 else [BallCandidate(100, 50, 0.8)]
 
 
-def test_output_has_every_frame_and_the_summary_counts_them(clip: Path, tmp_path: Path):
+def test_video_is_analyzed_and_drawn_from_start_to_end(clip: Path, tmp_path: Path):
     target = tmp_path / "new_folder" / "out.mp4"
 
-    summary = annotate_video(clip, target, FakeTracker())
+    analysis = analyze_video(clip, FakeTracker(), FakeBallDetector())
+    render_video(clip, target, analysis)
 
-    assert summary.frames == FRAME_COUNT
-    assert summary.people_per_frame == 2
-    assert summary.frames_with_ball == 1
-    assert summary.track_ids == 2
+    assert len(analysis.frames) == FRAME_COUNT
+    assert (analysis.video.width, analysis.video.height, analysis.video.fps) == (160, 96, 25)
+    assert all(len(frame.people) == 2 for frame in analysis.frames)
+    balls = [frame.ball for frame in analysis.frames]
+    assert [ball is not None and ball.confidence is None for ball in balls[:4]] == [
+        False,
+        False,
+        True,
+        False,
+    ]
     output = cv2.VideoCapture(str(target))
     assert output.get(cv2.CAP_PROP_FRAME_COUNT) == FRAME_COUNT
     assert output.get(cv2.CAP_PROP_FPS) == 25
@@ -42,11 +54,17 @@ def test_output_has_every_frame_and_the_summary_counts_them(clip: Path, tmp_path
 
 
 def test_max_frames_stops_early(clip: Path, tmp_path: Path):
-    assert annotate_video(clip, tmp_path / "out.mp4", FakeTracker(), max_frames=2).frames == 2
+    target = tmp_path / "out.mp4"
+
+    analysis = analyze_video(clip, FakeTracker(), FakeBallDetector(), max_frames=2)
+    render_video(clip, target, analysis)
+
+    assert len(analysis.frames) == 2
+    assert cv2.VideoCapture(str(target)).get(cv2.CAP_PROP_FRAME_COUNT) == 2
 
 
 def test_file_that_is_not_a_video_is_rejected(tmp_path: Path):
     source = tmp_path / "notes.mp4"
     source.write_text("not a video")
     with pytest.raises(VideoError):
-        annotate_video(source, tmp_path / "out.mp4", FakeTracker())
+        analyze_video(source, FakeTracker(), FakeBallDetector())

@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## On Windows, PyTorch comes from the CUDA 12.6 index
+
+PyTorch is the library that runs the models, and CUDA is what lets it use an NVIDIA graphics card (GPU). The PyTorch that PyPI has for Windows can't use a GPU at all. The development laptop has a GTX 1050 Ti, from a generation called Pascal, and the CUDA 12.6 builds are the last ones that [still support it](https://dev-discuss.pytorch.org/t/notice-cuda-12-6-wheels-will-no-longer-be-published-from-pytorch-2-15-drops-maxwell-pascal-volta/3432).
+
+The cost is a much larger download on Windows, and staying on PyTorch 2.14 there, because later versions no longer have a CUDA 12.6 build. Linux, macOS and Colab are not affected. A computer without an NVIDIA card can use the same build, on the CPU. `.python-version` keeps everyone on Python 3.12, because these builds don't exist for Python 3.15.
+
 ## The ball is chosen by looking at the whole clip
 
 A detector sees one frame at a time, so it reports lookalikes such as the penalty spot and white boots, sometimes with more confidence than the ball. `choose_ball_path` uses what a single frame can't show: a real ball can't jump across the pitch. It finds the physically possible path with the highest total confidence, using dynamic programming. Gaps of up to 0.6 seconds are filled with a straight line and marked as filled in.

@@ -7,7 +7,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 ## Milestones
 
 1. **Setup and first run.** Repository, tests, CI, and a clip with a box and an id on every player. *Done.*
-2. **Basic pipeline.** Ball detection good enough to use, team assignment, JSON output per frame. *In review.*
+2. **Basic pipeline.** Ball detection good enough to use, team assignment, JSON output per frame. *Done.*
 3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography).
 4. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement.
 5. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it? For each defender: which lanes do they block?

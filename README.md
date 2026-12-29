@@ -14,9 +14,11 @@ The easiest way, with a free GPU and nothing to install:
 
 ## Run it on your computer
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/downloads), then:
 
 ```bash
+git clone https://github.com/EyalHefer/Football-analyzer.git
+cd Football-analyzer
 uv sync
 uv run football-analyzer download
 uv run football-analyzer analyze data/2e57b9_0.mp4 outputs/sample --max-frames 50
@@ -25,6 +27,14 @@ uv run football-analyzer analyze data/2e57b9_0.mp4 outputs/sample --max-frames 5
 This writes two files to `outputs/sample/`: `annotated.mp4`, the video with everything drawn on it, and `analysis.json`, the same information as data.
 
 It works without a GPU, but slowly: expect 5 to 10 seconds per frame. Remove `--max-frames` to process the whole clip.
+
+On Windows, `uv sync` also installs GPU support for NVIDIA cards, which makes the download a few GB. To check that the card is found:
+
+```bash
+uv run python -c "import torch; print(torch.cuda.is_available())"
+```
+
+If this prints `False`, update the NVIDIA driver. If the run stops with `CUDA out of memory`, add `--device cpu`.
 
 ## Output format
 

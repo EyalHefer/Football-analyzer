@@ -15,6 +15,7 @@ from football_analyzer.analysis import (
     smooth_positions,
 )
 from football_analyzer.ball import BallCandidate
+from football_analyzer.pitch import LENGTH, PITCH_POINTS, WIDTH, PitchPoint
 from football_analyzer.teams import Team
 from football_analyzer.tracking import Role, TrackedPerson
 
@@ -77,6 +78,7 @@ def test_result_can_be_saved_as_json():
         "confidence": 0.9,
         "position": None,
         "velocity": None,
+        "marking": None,
         "speed": None,
     }
     assert [someone["team"] for someone in last["people"]] == ["A", "B", None]
@@ -133,3 +135,31 @@ def test_shaking_does_not_look_like_running():
 def test_velocity_is_unknown_at_the_ends_and_for_a_brief_sighting():
     assert set(measure_velocities(moving([300] * 30), fps=25)) == {(n, 1) for n in range(5, 25)}
     assert measure_velocities(moving([300] * 5), fps=25) == {}
+
+
+def on_pitch(people: list[TrackedPerson], colors: dict[int, np.ndarray]) -> FrameObservation:
+    """A frame that shows the 4 corners of the pitch, at ten pixels per meter."""
+    corners = [(0.0, 0.0), (0.0, WIDTH), (LENGTH, 0.0), (LENGTH, WIDTH)]
+    points = [PitchPoint(PITCH_POINTS.index((x, y)), x * 10, y * 10, 1.0) for x, y in corners]
+    return FrameObservation(people, colors, [], points)
+
+
+def test_hidden_player_keeps_one_id_in_the_result():
+    before = on_pitch([person(1, x=300), person(2, x=500)], {})
+    after = on_pitch([person(1, x=300), person(7, x=510)], {})
+    result = analyze_clip(VIDEO, [before] * 5 + [on_pitch([], {})] * 5 + [after] * 5)
+    assert [p.track_id for p in result.frames[-1].people] == [1, 2]
+
+
+def test_ids_swapped_between_the_teams_are_swapped_back():
+    others = [person(3, x=700), person(4, x=100)]
+    shirts = {3: WHITE, 4: BLUE}
+    # Player 1 in white stands left of player 2 in blue, and then the tracker swaps them.
+    before = on_pitch([person(1, x=300), person(2, x=320), *others], {1: WHITE, 2: BLUE} | shirts)
+    after = on_pitch([person(2, x=300), person(1, x=320), *others], {2: WHITE, 1: BLUE} | shirts)
+
+    result = analyze_clip(VIDEO, [before] * 60 + [after] * 50)
+
+    for frame in (result.frames[0], result.frames[-1]):
+        found = [(p.track_id, p.team, p.box[0]) for p in frame.people[:2]]
+        assert found == [(1, Team.A, 300), (2, Team.B, 320)]

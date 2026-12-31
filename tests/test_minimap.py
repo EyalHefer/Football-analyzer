@@ -48,3 +48,9 @@ def test_frame_is_unchanged_when_the_pitch_is_not_recognized():
     frame = np.zeros((680, 525, 3), dtype=np.uint8)
     add_minimap(frame, FrameAnalysis([], None))
     assert not frame.any()
+
+
+def test_line_joins_a_defender_and_the_opponent_they_mark():
+    opponent = Person(2, Role.PLAYER, Team.A, (0, 0, 10, 10), 0.9, position=(40, 20))
+    defender = Person(1, Role.PLAYER, Team.B, (0, 0, 10, 10), 0.9, position=(30, 20), marking=2)
+    assert color_at(draw(defender, opponent), 35, 20) == COLOR_BY_TEAM[Team.B]

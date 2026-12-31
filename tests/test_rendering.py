@@ -45,3 +45,15 @@ def test_only_a_runner_gets_an_arrow():
 
     assert is_drawn_right_of_the_box(5)
     assert not is_drawn_right_of_the_box(1)
+
+
+def test_line_joins_a_defender_and_the_opponent_they_mark():
+    opponent = Person(8, Role.PLAYER, Team.A, (120, 30, 140, 90), 0.9)
+
+    def between_them(marking: int | None) -> tuple[int, ...]:
+        defender = Person(7, Role.PLAYER, Team.B, BOX, 0.9, marking=marking)
+        return tuple(draw_frame(blank_frame(), FrameAnalysis([defender, opponent], None))[90, 100])
+
+    assert between_them(8) == COLOR_BY_TEAM[Team.B]
+    assert between_them(None) == (0, 0, 0)
+    assert between_them(99) == (0, 0, 0)  # the opponent isn't in this frame

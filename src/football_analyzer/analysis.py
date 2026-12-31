@@ -6,13 +6,15 @@ ball, what someone's role is, and which team they play for. Here the whole clip 
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import hypot
 from typing import Any
 
 import numpy as np
 
 from football_analyzer.ball import BallCandidate, BallPosition, choose_ball_path
+from football_analyzer.identity import find_old_ids, find_shirt_changes
+from football_analyzer.marking import find_marking, find_teams_with_ball
 from football_analyzer.pitch import PitchPoint, convert, find_homography
 from football_analyzer.teams import Team, median_color, split_into_teams, to_hex
 from football_analyzer.tracking import Role, TrackedPerson
@@ -56,6 +58,7 @@ class Person:
 
     `position` is where their feet are on the pitch, in meters, or None if not known.
     `velocity` is how many meters they move along `x` and `y` in a second.
+    `marking` is the id of the opponent they mark, or None if they mark nobody.
     """
 
     track_id: int
@@ -65,6 +68,7 @@ class Person:
     confidence: float
     position: Position | None = None
     velocity: tuple[float, float] | None = None
+    marking: int | None = None
 
     @property
     def speed(self) -> float | None:
@@ -83,6 +87,7 @@ class FrameAnalysis:
     ball: BallPosition | None
     ball_position: Position | None = None
     to_pitch: np.ndarray | None = None
+    team_with_ball: Team | None = None
 
 
 @dataclass(frozen=True)
@@ -109,6 +114,7 @@ class ClipAnalysis:
                     "frame": number,
                     "time": round(number / self.video.fps, 3),
                     "ball": _ball_to_dict(frame.ball, frame.ball_position),
+                    "team_with_ball": frame.team_with_ball and frame.team_with_ball.value,
                     "people": [_person_to_dict(person) for person in frame.people],
                 }
                 for number, frame in enumerate(self.frames)
@@ -118,23 +124,12 @@ class ClipAnalysis:
 
 def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> ClipAnalysis:
     roles = decide_roles(observations)
+    _, team_colors = outfield_teams(observations, roles)
+    observations = undo_swaps(observations, roles, team_colors, video.fps)
 
-    colors: defaultdict[int, list[np.ndarray]] = defaultdict(list)
-    for observation in observations:
-        for track_id, color in observation.shirt_colors.items():
-            colors[track_id].append(color)
-    # Goalkeepers and referees wear other colors, so only outfield players are grouped.
-    player_colors = {
-        track_id: median_color(seen)
-        for track_id, seen in colors.items()
-        if roles[track_id] is Role.PLAYER
-    }
-    teams = split_into_teams(player_colors)
-    shirt_color_by_team = {
-        team: to_hex(median_color([player_colors[i] for i, t in teams.items() if t is team]))
-        for team in Team
-        if team in teams.values()
-    }
+    # Everything is decided again, now that each id is one person.
+    roles = decide_roles(observations)
+    teams, team_colors = outfield_teams(observations, roles)
     teams = teams | goalkeeper_teams(observations, roles, teams)
 
     ball = choose_ball_path(
@@ -142,8 +137,22 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
     )
     homographies = [find_homography(observation.pitch_points) for observation in observations]
     measured = measure_positions(observations, homographies)
+    old_ids = find_old_ids(measured, roles, teams, video.fps)
+    observations = [_rename(observation, old_ids) for observation in observations]
+    measured = {(number, old_ids.get(i, i)): place for (number, i), place in measured.items()}
+
     positions = smooth_positions(measured, video.fps)
     velocities = measure_velocities(measured, video.fps)
+    ball_positions = [
+        _ball_on_pitch(ball_in_frame, homography)
+        for ball_in_frame, homography in zip(ball, homographies, strict=True)
+    ]
+    places = {key: (float(place[0]), float(place[1])) for key, place in positions.items()}
+    teams_with_ball = find_teams_with_ball(
+        ball, [observation.people for observation in observations], teams, video.fps
+    )
+    outfield = {i: team for i, team in teams.items() if roles[i] is Role.PLAYER}
+    marking = find_marking(places, outfield, teams_with_ball, video.fps)
     frames = [
         FrameAnalysis(
             people=[
@@ -153,20 +162,88 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
                     teams.get(person.track_id),
                     person.box,
                     person.confidence,
-                    _to_pair(positions.get((number, person.track_id))),
+                    places.get((number, person.track_id)),
                     _to_pair(velocities.get((number, person.track_id))),
+                    marking.get((number, person.track_id)),
                 )
                 for person in observation.people
             ],
             ball=ball_in_frame,
-            ball_position=_ball_on_pitch(ball_in_frame, homography),
+            ball_position=ball_positions[number],
             to_pitch=homography,
+            team_with_ball=teams_with_ball[number],
         )
         for number, (observation, ball_in_frame, homography) in enumerate(
             zip(observations, ball, homographies, strict=True)
         )
     ]
-    return ClipAnalysis(video, shirt_color_by_team, frames)
+    return ClipAnalysis(video, {team: to_hex(color) for team, color in team_colors.items()}, frames)
+
+
+def outfield_teams(
+    observations: list[FrameObservation], roles: Mapping[int, Role]
+) -> tuple[dict[int, Team], dict[Team, np.ndarray]]:
+    """Return the team of each player, and the typical shirt color of each team.
+
+    Goalkeepers and referees wear other colors, so they are left out.
+    """
+    colors: defaultdict[int, list[np.ndarray]] = defaultdict(list)
+    for observation in observations:
+        for track_id, color in observation.shirt_colors.items():
+            if roles[track_id] is Role.PLAYER:
+                colors[track_id].append(color)
+    player_colors = {track_id: median_color(seen) for track_id, seen in colors.items()}
+    teams = split_into_teams(player_colors)
+    team_colors = {
+        team: median_color([player_colors[i] for i, t in teams.items() if t is team])
+        for team in Team
+        if team in teams.values()
+    }
+    return teams, team_colors
+
+
+def undo_swaps(
+    observations: list[FrameObservation],
+    roles: Mapping[int, Role],
+    team_colors: Mapping[Team, np.ndarray],
+    fps: float,
+) -> list[FrameObservation]:
+    """Give an id that moved to a player of the other team a new id from that frame on.
+
+    `find_old_ids` can then connect each piece to the player it belongs to.
+    """
+    colors = {
+        (number, track_id): color
+        for number, observation in enumerate(observations)
+        for track_id, color in observation.shirt_colors.items()
+        if roles[track_id] is Role.PLAYER
+    }
+    changes = find_shirt_changes(colors, team_colors, fps)
+    next_id = max(roles, default=0) + 1
+    new_ids: dict[int, int] = {}
+    result = []
+    for number, observation in enumerate(observations):
+        for change_frame, track_id in changes:
+            if change_frame == number:
+                new_ids[track_id] = next_id
+                next_id += 1
+        result.append(_rename(observation, new_ids))
+    return result
+
+
+def _rename(observation: FrameObservation, new_ids: Mapping[int, int]) -> FrameObservation:
+    """Replace the ids that appear in `new_ids`, and keep the others."""
+    return replace(
+        observation,
+        people=[
+            replace(person, track_id=new_ids.get(person.track_id, person.track_id))
+            for person in observation.people
+        ],
+        shirt_colors={
+            new_ids.get(track_id, track_id): color
+            for track_id, color in observation.shirt_colors.items()
+        },
+    )
 
 
 def decide_roles(observations: list[FrameObservation]) -> dict[int, Role]:
@@ -314,5 +391,6 @@ def _person_to_dict(person: Person) -> dict[str, Any]:
         "confidence": round(person.confidence, 3),
         "position": _pair_to_list(person.position),
         "velocity": _pair_to_list(person.velocity),
+        "marking": person.marking,
         "speed": None if person.speed is None else round(person.speed, 2),
     }

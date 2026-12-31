@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## Marking is the opponent a defender stays close to over time
+
+For each defender and opponent we measure how far the defender is from a spot 1 meter from the opponent, towards the defender's goal. Picking the nearest opponent in each frame would change every time someone runs past. So the choice is made over the whole clip: changing to another opponent has a price, and it only pays off if the new one stays closer for a while. "Marks nobody" is one of the choices, for a defender who is more than 6 meters from every spot. The best choice is found with dynamic programming, the same idea as the ball's path.
+
+Each defender chooses separately, so two can mark the same opponent, and an opponent can be free. That is what we want to see. The cost is that 6 meters is our definition of "close enough", not a fact: with 5 or 7 the share of time spent marking changes.
+
+Only the team without the ball marks. The ball belongs to the player nearest to it in the picture, not on the map, because the map is wrong when the ball is in the air. With the map, a header by a white player was given to the blue team.
+
+## Ids are repaired with shirt color, place and time
+
+Marking has to follow a player through the whole clip, but the tracker makes mistakes when players hide each other. A new id is joined to an old one if it appears within a second, in the same team, at a place the player could have reached. If the shirt of an id changes to the other team's color for a second or more, the id is cut there, and the same rule joins each piece to the right player.
+
+A model that recognizes people by their looks (re-identification) is the usual way, but it needs another model, and teammates look almost the same at this size. The cost of our way is that a swap between two players of the same team is not noticed.
+
 ## Body direction is not measured from a pose model, for now
 
 A pose model finds the joints of a body. RTMPose (the largest Halpe26 version, which also finds heels and toes) was tried on players in the sample clip, who are typically 41 pixels tall. To check it, its answer was compared with the running direction of people running at 4 meters per second or more, because someone that fast almost always faces where they run. A random guess is within 45 degrees in 25% of cases.

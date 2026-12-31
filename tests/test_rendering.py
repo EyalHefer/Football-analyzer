@@ -35,3 +35,13 @@ def test_filled_in_ball_is_drawn_thinner_than_a_detected_one():
         return int(np.count_nonzero(draw_frame(blank_frame(), FrameAnalysis([], ball))))
 
     assert 0 < white_pixels(None) < white_pixels(0.8)
+
+
+def test_only_a_runner_gets_an_arrow():
+    def is_drawn_right_of_the_box(speed: float) -> bool:
+        player = Person(7, Role.PLAYER, Team.B, BOX, 0.9, position=(6.5, 9), velocity=(speed, 0))
+        analysis = FrameAnalysis([player], None, to_pitch=np.diag([0.1, 0.1, 1.0]))
+        return bool(draw_frame(blank_frame(), analysis)[:, 90:].any())
+
+    assert is_drawn_right_of_the_box(5)
+    assert not is_drawn_right_of_the_box(1)

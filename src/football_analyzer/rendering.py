@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from football_analyzer.analysis import FrameAnalysis, Person
+from football_analyzer.pitch import convert
 from football_analyzer.teams import Team
 from football_analyzer.tracking import Role
 
@@ -13,6 +14,8 @@ REFEREE_COLOR = (0, 215, 255)
 UNKNOWN_COLOR = (170, 170, 170)
 BALL_COLOR = (255, 255, 255)
 BALL_RADIUS = 14
+# In meters per second. Slower than this is walking or standing, and gets no arrow.
+RUNNING_SPEED = 2.0
 
 
 def person_color(person: Person) -> tuple[int, int, int]:
@@ -21,16 +24,33 @@ def person_color(person: Person) -> tuple[int, int, int]:
     return UNKNOWN_COLOR if person.team is None else COLOR_BY_TEAM[person.team]
 
 
+def place_in_one_second(person: Person) -> tuple[float, float] | None:
+    """Where a runner will be, in meters, if they keep going. None if they aren't running."""
+    if person.position is None or person.velocity is None or person.speed is None:
+        return None
+    if person.speed < RUNNING_SPEED:
+        return None
+    return person.position[0] + person.velocity[0], person.position[1] + person.velocity[1]
+
+
 def draw_frame(frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
     """Return a copy of the frame with a box and id per person, and a circle on the ball.
+
+    Runners get an arrow that ends where they will be in one second if they keep going.
 
     The circle is thick where the ball was detected and thin where it was filled in.
     """
     canvas = frame.copy()
+    to_pixels = None if analysis.to_pitch is None else np.linalg.inv(analysis.to_pitch)
     for person in analysis.people:
         left, top, right, bottom = (round(value) for value in person.box)
         color = person_color(person)
         cv2.rectangle(canvas, (left, top), (right, bottom), color, thickness=2)
+        target = place_in_one_second(person)
+        if to_pixels is not None and target is not None:
+            ends = convert(to_pixels, np.array([person.position, target]))
+            start, end = ((round(x), round(y)) for x, y in ends.tolist())
+            cv2.arrowedLine(canvas, start, end, color, 2, cv2.LINE_AA, tipLength=0.25)
         label = str(person.track_id)
         if person.role is Role.GOALKEEPER:
             label += " GK"

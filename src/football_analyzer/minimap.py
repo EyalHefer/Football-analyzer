@@ -13,7 +13,7 @@ from football_analyzer.pitch import (
     PENALTY_AREA_WIDTH,
     WIDTH,
 )
-from football_analyzer.rendering import BALL_COLOR, person_color
+from football_analyzer.rendering import BALL_COLOR, person_color, place_in_one_second
 
 MAP_SHARE = 0.22  # of the frame's width
 BORDER = 3.0  # meters of grass shown around the pitch; people further away are left out
@@ -71,8 +71,13 @@ def draw_minimap(
     radius = max(2, round(1.2 * scale))
     for person in analysis.people:
         if person.position is not None and _is_near_pitch(person.position):
-            center = pixel(*person.position)
-            cv2.circle(canvas, center, radius, person_color(person), -1, cv2.LINE_AA)
+            center, color = pixel(*person.position), person_color(person)
+            cv2.circle(canvas, center, radius, color, -1, cv2.LINE_AA)
+            target = place_in_one_second(person)
+            if target is not None:
+                cv2.arrowedLine(
+                    canvas, center, pixel(*target), color, 2, cv2.LINE_AA, tipLength=0.3
+                )
     if analysis.ball_position is not None and _is_near_pitch(analysis.ball_position):
         cv2.circle(
             canvas, pixel(*analysis.ball_position), max(2, radius // 2), BALL_COLOR, -1, cv2.LINE_AA

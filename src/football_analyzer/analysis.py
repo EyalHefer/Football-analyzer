@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 
 from football_analyzer.ball import BallCandidate, BallPosition, choose_ball_path
-from football_analyzer.pitch import PitchPoint, find_homography, to_meters
+from football_analyzer.pitch import PitchPoint, convert, find_homography
 from football_analyzer.teams import Team, median_color, split_into_teams, to_hex
 from football_analyzer.tracking import Role, TrackedPerson
 
@@ -24,7 +24,12 @@ MIN_GOALKEEPER_SHARE = 0.1
 # the boxes and the pitch points shake a little.
 SMOOTHING_SECONDS = 0.2
 
+# Speed is measured over this long before and after each frame. In the sample clip, half of
+# this gave runs of 15 meters per second, which is faster than any human.
+VELOCITY_SECONDS = 0.4
+
 Position = tuple[float, float]  # (x, y) on the pitch in meters, see pitch.py
+Track = dict[tuple[int, int], np.ndarray]  # (x, y) by (frame number, track id)
 
 
 @dataclass(frozen=True)
@@ -50,6 +55,7 @@ class Person:
     """One person in one frame. `team` is None for referees and when it isn't known.
 
     `position` is where their feet are on the pitch, in meters, or None if not known.
+    `velocity` is how many meters they move along `x` and `y` in a second.
     """
 
     track_id: int
@@ -58,6 +64,12 @@ class Person:
     box: tuple[float, float, float, float]
     confidence: float
     position: Position | None = None
+    velocity: tuple[float, float] | None = None
+
+    @property
+    def speed(self) -> float | None:
+        """In meters per second, whatever the direction."""
+        return None if self.velocity is None else hypot(*self.velocity)
 
 
 @dataclass(frozen=True)
@@ -129,7 +141,9 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
         [observation.ball_candidates for observation in observations], video.fps, video.width
     )
     homographies = [find_homography(observation.pitch_points) for observation in observations]
-    positions = positions_on_pitch(observations, homographies, video.fps)
+    measured = measure_positions(observations, homographies)
+    positions = smooth_positions(measured, video.fps)
+    velocities = measure_velocities(measured, video.fps)
     frames = [
         FrameAnalysis(
             people=[
@@ -139,7 +153,8 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
                     teams.get(person.track_id),
                     person.box,
                     person.confidence,
-                    positions.get((number, person.track_id)),
+                    _to_pair(positions.get((number, person.track_id))),
+                    _to_pair(velocities.get((number, person.track_id))),
                 )
                 for person in observation.people
             ],
@@ -169,11 +184,11 @@ def decide_roles(observations: list[FrameObservation]) -> dict[int, Role]:
     return roles
 
 
-def positions_on_pitch(
-    observations: list[FrameObservation], homographies: list[np.ndarray | None], fps: float
-) -> dict[tuple[int, int], Position]:
-    """Return where each person's feet are, in meters, by (frame number, track id)."""
-    measured: dict[tuple[int, int], np.ndarray] = {}
+def measure_positions(
+    observations: list[FrameObservation], homographies: list[np.ndarray | None]
+) -> Track:
+    """Return where each person's feet are, in meters, in each frame on its own."""
+    measured = {}
     for number, (observation, homography) in enumerate(
         zip(observations, homographies, strict=True)
     ):
@@ -182,20 +197,55 @@ def positions_on_pitch(
         for person in observation.people:
             left, _, right, bottom = person.box
             feet = np.array([[(left + right) / 2, bottom]])
-            measured[number, person.track_id] = to_meters(homography, feet)[0]
+            measured[number, person.track_id] = convert(homography, feet)[0]
+    return measured
 
+
+def smooth_positions(measured: Track, fps: float) -> Track:
+    """Average each position with the ones shortly before and after it."""
     smoothed = {}
-    for (number, track_id), position in measured.items():
+    for key, position in measured.items():
         values = [position]
-        for step in range(1, round(SMOOTHING_SECONDS * fps) + 1):
-            before = measured.get((number - step, track_id))
-            after = measured.get((number + step, track_id))
-            # Only in pairs. Using one side alone would pull a runner back or forward.
-            if before is not None and after is not None:
-                values += [before, after]
-        x, y = np.mean(values, axis=0)
-        smoothed[number, track_id] = (float(x), float(y))
+        for _, before, after in _pairs(measured, key, round(SMOOTHING_SECONDS * fps)):
+            values += [before, after]
+        smoothed[key] = np.mean(values, axis=0)
     return smoothed
+
+
+def measure_velocities(measured: Track, fps: float) -> Track:
+    """Return how fast each person moves along `x` and `y`, in meters per second.
+
+    This is the slope of the straight line that fits the positions around each frame best
+    (least squares). Comparing only two neighboring frames would turn a shake of 10
+    centimeters into 2.5 meters per second. Someone seen too briefly is left out.
+    """
+    velocities = {}
+    reach = round(VELOCITY_SECONDS * fps)
+    for key in measured:
+        pairs = _pairs(measured, key, reach)
+        if not pairs or len(pairs) < reach / 2:
+            continue
+        # The least squares slope, in the short form it has when the points come in pairs.
+        total = np.sum([step * (after - before) for step, before, after in pairs], axis=0)
+        velocities[key] = total / (2 * sum(step**2 for step, _, _ in pairs)) * fps
+    return velocities
+
+
+def _pairs(
+    measured: Track, key: tuple[int, int], reach: int
+) -> list[tuple[int, np.ndarray, np.ndarray]]:
+    """List a person's positions the same number of frames before and after a frame.
+
+    Only in pairs, because using one side alone would pull a runner back or forward.
+    """
+    number, track_id = key
+    pairs = []
+    for step in range(1, reach + 1):
+        before = measured.get((number - step, track_id))
+        after = measured.get((number + step, track_id))
+        if before is not None and after is not None:
+            pairs.append((step, before, after))
+    return pairs
 
 
 def goalkeeper_teams(
@@ -233,12 +283,15 @@ def _distance_between_feet(one: TrackedPerson, other: TrackedPerson) -> float:
 def _ball_on_pitch(ball: BallPosition | None, homography: np.ndarray | None) -> Position | None:
     if ball is None or homography is None:
         return None
-    x, y = to_meters(homography, np.array([[ball.x, ball.y]]))[0]
-    return float(x), float(y)
+    return _to_pair(convert(homography, np.array([[ball.x, ball.y]]))[0])
 
 
-def _position_to_list(position: Position | None) -> list[float] | None:
-    return None if position is None else [round(value, 2) for value in position]
+def _to_pair(values: np.ndarray | None) -> tuple[float, float] | None:
+    return None if values is None else (float(values[0]), float(values[1]))
+
+
+def _pair_to_list(pair: tuple[float, float] | None) -> list[float] | None:
+    return None if pair is None else [round(value, 2) for value in pair]
 
 
 def _ball_to_dict(ball: BallPosition | None, position: Position | None) -> dict[str, Any] | None:
@@ -248,7 +301,7 @@ def _ball_to_dict(ball: BallPosition | None, position: Position | None) -> dict[
         "x": round(ball.x, 1),
         "y": round(ball.y, 1),
         "confidence": None if ball.confidence is None else round(ball.confidence, 3),
-        "position": _position_to_list(position),
+        "position": _pair_to_list(position),
     }
 
 
@@ -259,5 +312,7 @@ def _person_to_dict(person: Person) -> dict[str, Any]:
         "team": None if person.team is None else person.team.value,
         "box": [round(value, 1) for value in person.box],
         "confidence": round(person.confidence, 3),
-        "position": _position_to_list(person.position),
+        "position": _pair_to_list(person.position),
+        "velocity": _pair_to_list(person.velocity),
+        "speed": None if person.speed is None else round(person.speed, 2),
     }

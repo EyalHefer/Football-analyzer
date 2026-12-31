@@ -7,8 +7,8 @@ from football_analyzer.pitch import (
     PITCH_POINTS,
     WIDTH,
     PitchPoint,
+    convert,
     find_homography,
-    to_meters,
 )
 
 # A camera beside the pitch: far things are higher in the picture and closer together.
@@ -19,7 +19,7 @@ CAMERA = cv2.getPerspectiveTransform(
 
 
 def as_seen(*indexes: int) -> list[PitchPoint]:
-    pixels = to_meters(CAMERA, np.array([PITCH_POINTS[i] for i in indexes], dtype=float))
+    pixels = convert(CAMERA, np.array([PITCH_POINTS[i] for i in indexes], dtype=float))
     return [PitchPoint(i, x, y, 0.9) for i, (x, y) in zip(indexes, pixels, strict=True)]
 
 
@@ -53,8 +53,8 @@ def test_points_are_in_the_order_the_model_uses(index: int, expected: tuple[floa
 def test_pixels_are_converted_to_meters():
     homography = find_homography(as_seen(0, 9, 13, 15, 16, 30))
     assert homography is not None
-    pixel = to_meters(CAMERA, np.array([[70.0, 50.0]]))
-    assert to_meters(homography, pixel)[0] == pytest.approx((70, 50), abs=0.01)
+    pixel = convert(CAMERA, np.array([[70.0, 50.0]]))
+    assert convert(homography, pixel)[0] == pytest.approx((70, 50), abs=0.01)
 
 
 def test_three_points_are_not_enough():

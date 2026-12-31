@@ -9,6 +9,8 @@ import numpy as np
 
 from football_analyzer.analysis import ClipAnalysis, FrameObservation, VideoInfo, analyze_clip
 from football_analyzer.ball import BallDetector
+from football_analyzer.minimap import add_minimap
+from football_analyzer.pitch import PitchDetector
 from football_analyzer.rendering import draw_frame
 from football_analyzer.teams import shirt_color
 from football_analyzer.tracking import PersonTracker
@@ -19,7 +21,11 @@ class VideoError(Exception):
 
 
 def analyze_video(
-    source: Path, tracker: PersonTracker, ball_detector: BallDetector, max_frames: int | None = None
+    source: Path,
+    tracker: PersonTracker,
+    ball_detector: BallDetector,
+    pitch_detector: PitchDetector,
+    max_frames: int | None = None,
 ) -> ClipAnalysis:
     with _open_video(source) as capture:
         video = VideoInfo(
@@ -29,7 +35,7 @@ def analyze_video(
             fps=capture.get(cv2.CAP_PROP_FPS),
         )
         observations = [
-            observe_frame(frame, tracker, ball_detector)
+            observe_frame(frame, tracker, ball_detector, pitch_detector)
             for frame in _read_frames(capture, max_frames)
         ]
     if not observations:
@@ -38,7 +44,10 @@ def analyze_video(
 
 
 def observe_frame(
-    frame: np.ndarray, tracker: PersonTracker, ball_detector: BallDetector
+    frame: np.ndarray,
+    tracker: PersonTracker,
+    ball_detector: BallDetector,
+    pitch_detector: PitchDetector,
 ) -> FrameObservation:
     people = tracker.track(frame)
     colors = {person.track_id: shirt_color(frame, person.box) for person in people}
@@ -46,6 +55,7 @@ def observe_frame(
         people=people,
         shirt_colors={track_id: c for track_id, c in colors.items() if c is not None},
         ball_candidates=ball_detector.detect(frame),
+        pitch_points=pitch_detector.detect(frame),
     )
 
 
@@ -65,7 +75,9 @@ def render_video(source: Path, target: Path, analysis: ClipAnalysis) -> None:
         with _open_video(source) as capture:
             frames = _read_frames(capture, max_frames=len(analysis.frames))
             for frame, result in zip(frames, analysis.frames, strict=True):
-                writer.write(draw_frame(frame, result))
+                canvas = draw_frame(frame, result)
+                add_minimap(canvas, result)
+                writer.write(canvas)
     finally:
         writer.release()
 

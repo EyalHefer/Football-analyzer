@@ -7,6 +7,7 @@ from conftest import FRAME_COUNT
 
 from football_analyzer.ball import BallCandidate
 from football_analyzer.pipeline import VideoError, analyze_video, render_video
+from football_analyzer.pitch import PitchPoint
 from football_analyzer.tracking import Role, TrackedPerson
 
 
@@ -31,15 +32,24 @@ class FakeBallDetector:
         return [] if self.calls == 3 else [BallCandidate(100, 50, 0.8)]
 
 
+class FakePitchDetector:
+    """The whole pitch fills the frame: its corners are the corners of the picture."""
+
+    def detect(self, frame: np.ndarray) -> list[PitchPoint]:
+        corners = {0: (0, 0), 5: (0, 96), 24: (160, 0), 29: (160, 96)}
+        return [PitchPoint(index, x, y, 0.9) for index, (x, y) in corners.items()]
+
+
 def test_video_is_analyzed_and_drawn_from_start_to_end(clip: Path, tmp_path: Path):
     target = tmp_path / "new_folder" / "out.mp4"
 
-    analysis = analyze_video(clip, FakeTracker(), FakeBallDetector())
+    analysis = analyze_video(clip, FakeTracker(), FakeBallDetector(), FakePitchDetector())
     render_video(clip, target, analysis)
 
     assert len(analysis.frames) == FRAME_COUNT
     assert (analysis.video.width, analysis.video.height, analysis.video.fps) == (160, 96, 25)
     assert all(len(frame.people) == 2 for frame in analysis.frames)
+    assert all(person.position for frame in analysis.frames for person in frame.people)
     balls = [frame.ball for frame in analysis.frames]
     assert [ball is not None and ball.confidence is None for ball in balls[:4]] == [
         False,
@@ -56,7 +66,9 @@ def test_video_is_analyzed_and_drawn_from_start_to_end(clip: Path, tmp_path: Pat
 def test_max_frames_stops_early(clip: Path, tmp_path: Path):
     target = tmp_path / "out.mp4"
 
-    analysis = analyze_video(clip, FakeTracker(), FakeBallDetector(), max_frames=2)
+    analysis = analyze_video(
+        clip, FakeTracker(), FakeBallDetector(), FakePitchDetector(), max_frames=2
+    )
     render_video(clip, target, analysis)
 
     assert len(analysis.frames) == 2
@@ -67,4 +79,4 @@ def test_file_that_is_not_a_video_is_rejected(tmp_path: Path):
     source = tmp_path / "notes.mp4"
     source.write_text("not a video")
     with pytest.raises(VideoError):
-        analyze_video(source, FakeTracker(), FakeBallDetector())
+        analyze_video(source, FakeTracker(), FakeBallDetector(), FakePitchDetector())

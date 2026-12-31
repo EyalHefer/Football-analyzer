@@ -8,7 +8,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 
 1. **Setup and first run.** Repository, tests, CI, and a clip with a box and an id on every player. *Done.*
 2. **Basic pipeline.** Ball detection good enough to use, team assignment, JSON output per frame. *Done.*
-3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography). *In progress.*
+3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography). *Done.*
 4. **Movement.** The speed and running direction of each player, in meters, smoothed over time.
 5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear.
 6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes.
@@ -48,7 +48,12 @@ Measured on two 150-frame parts of the sample clip. The settings were chosen whi
 - People beside the pitch, such as the fourth official and substitutes, are sometimes reported as referees or players. Milestone 3 can remove them, once it is known where the pitch ends.
 - An id can still change when a player is hidden for a moment.
 
-## Findings from milestone 3 so far
+## Findings from milestone 3
 
-- The pitch model was tried on seven frames from across the sample clip. Three were checked by eye: every point was at the right landmark, and the pitch lines computed from the points fell on or near the painted ones.
-- The points are not exact. Compared with one homography per frame, the typical (median) error was 0.2 to 0.4 meters, and the worst point in a frame was off by up to 2.4 meters. The next step should ignore points that don't fit the others, and smooth over time.
+Measured on all 750 frames of the sample clip, unless it says otherwise:
+
+- Every frame had at least 8 pitch points, so the map never has to be left empty.
+- The points agree with each other to about 0.3 meters (median), and the worst point in a frame is off by 0.6 meters on average. This shows how well the points fit together, not the true error of a player's position, which was not measured.
+- In a few frames the map still jumps, by up to 2 meters before smoothing. Milestone 4 has to deal with this, because a jump looks like a very fast run.
+- Players far from the camera are less exact: one pixel there is a much larger distance.
+- All of this is one clip. A clip that shows fewer lines, such as a close-up, still has to be tried.

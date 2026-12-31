@@ -6,16 +6,19 @@ import pytest
 from football_analyzer import cli
 from football_analyzer.ball import BallCandidate
 from football_analyzer.cli import main
+from football_analyzer.pitch import PitchPoint
 from football_analyzer.tracking import Role, TrackedPerson
 
 
 @pytest.fixture
 def weights(tmp_path: Path) -> list[str]:
     """Options that point at model files which exist but are empty."""
-    player, ball = tmp_path / "player.pt", tmp_path / "ball.pt"
-    player.touch()
-    ball.touch()
-    return ["--player-weights", str(player), "--ball-weights", str(ball)]
+    options = []
+    for name in ("player", "ball", "pitch"):
+        path = tmp_path / f"{name}.pt"
+        path.touch()
+        options += [f"--{name}-weights", str(path)]
+    return options
 
 
 def test_analyze_saves_the_data_and_the_video(
@@ -37,6 +40,13 @@ def test_analyze_saves_the_data_and_the_video(
         def detect(self, frame: object) -> list[BallCandidate]:
             return [BallCandidate(100, 50, 0.8)]
 
+    class FakePitchDetector:
+        def __init__(self, *args: object) -> None: ...
+
+        def detect(self, frame: object) -> list[PitchPoint]:
+            return []
+
+    monkeypatch.setattr(cli, "YoloPitchDetector", FakePitchDetector)
     monkeypatch.setattr(cli, "YoloPersonTracker", FakeTracker)
     monkeypatch.setattr(cli, "YoloBallDetector", FakeBallDetector)
     output = tmp_path / "results"

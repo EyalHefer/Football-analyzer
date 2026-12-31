@@ -6,7 +6,13 @@ Newest first. Each entry says what was chosen, why, and what it costs.
 
 roboflow/sports publishes a model that finds 32 known points of the pitch. It runs at 640 pixels wide: on seven frames from across the sample clip it found 8 to 17 points per frame, while at 1280 it found 5 to 10, was three times slower, and in frame 300 it placed points that were outside the picture on its edge, which bent the whole map.
 
-Only the order of the points is taken from that project, not their positions. Its pitch is 120 by 70 meters with a penalty area 20.15 meters deep, while the laws of the game say 16.5. We use the real sizes, and 105 by 68 meters for the whole pitch. The cost is that in a stadium with another pitch size, distances will be slightly off.
+Only the order of the points is taken from that project, not their sizes. Its pitch is 120 by 70 meters with a penalty area 20.15 meters deep, while the laws of the game say 16.5. We use the real sizes, and 105 by 68 meters for the whole pitch. The cost is that in a stadium with another pitch size, distances will be slightly off.
+
+Four points also mean something else than that project says. It places points 11, 12, 19 and 20 in line with the goal area, but the model marks where the arc meets the penalty area, almost 2 meters away. Calculating their position from the other points, over the whole clip, gave 27.0 meters from the far touchline for point 11: the arc is at 26.7, and the goal area at 24.8.
+
+## The map uses every pitch point, and smooths positions instead
+
+The usual way to handle bad points is RANSAC, which looks for a group of points that agree and ignores the rest. On the sample clip it made the map jump more, because the chosen group changes from frame to frame. Using all the points is simpler and steadier. The shaking that is left is reduced by averaging each person's position over 0.2 seconds before and after. The cost is that one very wrong point would bend the map of that frame. If the points disagree by more than 1.5 meters (median), the frame is reported as unknown.
 
 ## The focus is movement without the ball
 

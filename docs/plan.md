@@ -1,23 +1,28 @@
 # Plan
 
-A web app that takes a clip of one move or attack and answers, frame by frame: who can receive a pass, who is each defender blocking, and where is the open space. The results appear on the video and on a top-down map of the pitch.
+A web app that takes a clip of one move or attack and shows how the players move without the ball: where each player is, where they are running, which way their body faces, who is marking whom, and which space each run opens. The results appear on the video and on a top-down map of the pitch.
 
-The analysis is about a single move, not a whole match, so possession, distance and speed statistics are out of scope.
+The analysis is about a single move, not a whole match, so possession, distance and speed statistics are out of scope. Speed and direction are used to understand a run, not to rank players.
 
 ## Milestones
 
 1. **Setup and first run.** Repository, tests, CI, and a clip with a box and an id on every player. *Done.*
 2. **Basic pipeline.** Ball detection good enough to use, team assignment, JSON output per frame. *Done.*
-3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography).
-4. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement.
-5. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it? For each defender: which lanes do they block?
-6. **Server.** FastAPI and a background job queue, in Docker.
-7. **Web UI.** Pause, step through frames, toggle layers, click a player to see their options. Playwright tests.
-8. **Benchmark.** Measure against SoccerNet Game State Reconstruction and publish the numbers.
+3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography). *In progress.*
+4. **Movement.** The speed and running direction of each player, in meters, smoothed over time.
+5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear.
+6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes.
+7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate?
+8. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it?
+9. **Server.** FastAPI and a background job queue, in Docker.
+10. **Web UI.** Pause, step through frames, toggle layers, click a player to see their options. Playwright tests.
+11. **Benchmark.** Measure against SoccerNet Game State Reconstruction and publish the numbers.
 
 ## Known limit
 
 A broadcast camera shows only part of the pitch. Space analysis is valid only for the visible area, and the map should mark the rest as unknown instead of guessing.
+
+The video shows what a player did, not why. The analysis can say what a run achieved, but not what the player was thinking.
 
 ## Findings from the first run
 
@@ -42,3 +47,8 @@ Measured on two 150-frame parts of the sample clip. The settings were chosen whi
 - All of this is one clip from one match, with an unusually clear picture. Other matches still have to be tried.
 - People beside the pitch, such as the fourth official and substitutes, are sometimes reported as referees or players. Milestone 3 can remove them, once it is known where the pitch ends.
 - An id can still change when a player is hidden for a moment.
+
+## Findings from milestone 3 so far
+
+- The pitch model was tried on seven frames from across the sample clip. Three were checked by eye: every point was at the right landmark, and the pitch lines computed from the points fell on or near the painted ones.
+- The points are not exact. Compared with one homography per frame, the typical (median) error was 0.2 to 0.4 meters, and the worst point in a frame was off by up to 2.4 meters. The next step should ignore points that don't fit the others, and smooth over time.

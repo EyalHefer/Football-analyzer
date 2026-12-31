@@ -2,6 +2,16 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## Pitch points come from a ready-made model, measured on a real-size pitch
+
+roboflow/sports publishes a model that finds 32 known points of the pitch. It runs at 640 pixels wide: on seven frames from across the sample clip it found 8 to 17 points per frame, while at 1280 it found 5 to 10, was three times slower, and in frame 300 it placed points that were outside the picture on its edge, which bent the whole map.
+
+Only the order of the points is taken from that project, not their positions. Its pitch is 120 by 70 meters with a penalty area 20.15 meters deep, while the laws of the game say 16.5. We use the real sizes, and 105 by 68 meters for the whole pitch. The cost is that in a stadium with another pitch size, distances will be slightly off.
+
+## The focus is movement without the ball
+
+The owner's main question is how players move when they don't have the ball: where they run, which way they face, and whom they mark. So movement, body direction and marking come before passing lanes. Body direction will not rely on the face, which is only a few pixels wide and often turned away from the camera.
+
 ## On Windows, PyTorch comes from the CUDA 12.6 index
 
 PyTorch is the library that runs the models, and CUDA is what lets it use an NVIDIA graphics card (GPU). The PyTorch that PyPI has for Windows can't use a GPU at all. The development laptop has a GTX 1050 Ti, from a generation called Pascal, and the CUDA 12.6 builds are the last ones that [still support it](https://dev-discuss.pytorch.org/t/notice-cuda-12-6-wheels-will-no-longer-be-published-from-pytorch-2-15-drops-maxwell-pascal-volta/3432).

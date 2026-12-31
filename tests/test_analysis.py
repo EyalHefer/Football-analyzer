@@ -1,6 +1,7 @@
 import json
 
 import numpy as np
+import pytest
 
 from football_analyzer.analysis import (
     FrameObservation,
@@ -8,6 +9,7 @@ from football_analyzer.analysis import (
     analyze_clip,
     decide_roles,
     goalkeeper_teams,
+    positions_on_pitch,
 )
 from football_analyzer.ball import BallCandidate
 from football_analyzer.teams import Team
@@ -63,13 +65,14 @@ def test_result_can_be_saved_as_json():
     assert len(data["frames"]) == 10
     last = data["frames"][9]
     assert (last["frame"], last["time"]) == (9, 0.36)
-    assert last["ball"] == {"x": 50, "y": 150, "confidence": 0.8}
+    assert last["ball"] == {"x": 50, "y": 150, "confidence": 0.8, "position": None}
     assert last["people"][0] == {
         "id": 1,
         "role": "player",
         "team": "A",
         "box": [0, 100, 20, 160],
         "confidence": 0.9,
+        "position": None,
     }
     assert [someone["team"] for someone in last["people"]] == ["A", "B", None]
 
@@ -77,3 +80,32 @@ def test_result_can_be_saved_as_json():
 def test_missing_ball_is_null_in_the_json():
     data = analyze_clip(VIDEO, [seen(person(1))]).to_dict()
     assert data["frames"][0]["ball"] is None
+
+
+TEN_PIXELS_PER_METER = np.diag([0.1, 0.1, 1.0])
+
+
+def test_position_is_the_feet_in_meters():
+    # The box is 20 pixels wide and ends at y=160, so the feet are at (310, 160).
+    positions = positions_on_pitch([seen(person(1, x=300))], [TEN_PIXELS_PER_METER], fps=25)
+    assert positions[0, 1] == pytest.approx((31, 16))
+
+
+def test_shaking_is_smoothed():
+    frames = [seen(person(1, x=300 + (10 if number % 2 else -10))) for number in range(21)]
+    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER] * 21, fps=25)
+    assert positions[10, 1] == pytest.approx((31, 16), abs=0.1)
+
+
+def test_smoothing_does_not_hold_back_a_runner_even_at_the_ends():
+    frames = [seen(person(1, x=10 * number)) for number in range(20)]
+    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER] * 20, fps=25)
+    assert [positions[number, 1][0] for number in range(20)] == pytest.approx(
+        [number + 1 for number in range(20)]
+    )
+
+
+def test_position_is_unknown_when_the_pitch_is_not_recognized():
+    frames = [seen(person(1))] * 2
+    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER, None], fps=25)
+    assert set(positions) == {(0, 1)}

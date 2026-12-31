@@ -1,13 +1,15 @@
 """Find known points of the pitch, such as the corners of the penalty area, in a frame.
 
 We know where these points are on a real pitch, in meters. Finding the same points in the
-picture is what will later let us convert any position on the grass from pixels to meters.
+picture is what lets us convert any position on the grass from pixels to meters.
 """
 
 from dataclasses import dataclass
+from math import sqrt
 from pathlib import Path
 from typing import Protocol
 
+import cv2
 import numpy as np
 
 from football_analyzer.tracking import load_yolo
@@ -38,8 +40,11 @@ def _pitch_points() -> list[tuple[float, float]]:
     goal_line = [(0.0, y) for y in (0.0, penalty_far, goal_far, goal_near, penalty_near, WIDTH)]
     goal_area = [(GOAL_AREA_LENGTH, goal_far), (GOAL_AREA_LENGTH, goal_near)]
     penalty_spot = [(PENALTY_SPOT_DISTANCE, middle)]
+    # Where the arc in front of the penalty area meets its line (Pythagoras).
+    half_arc = sqrt(CIRCLE_RADIUS**2 - (PENALTY_AREA_LENGTH - PENALTY_SPOT_DISTANCE) ** 2)
     penalty_area = [
-        (PENALTY_AREA_LENGTH, y) for y in (penalty_far, goal_far, goal_near, penalty_near)
+        (PENALTY_AREA_LENGTH, y)
+        for y in (penalty_far, middle - half_arc, middle + half_arc, penalty_near)
     ]
     halfway_line = [
         (LENGTH / 2, y) for y in (0.0, middle - CIRCLE_RADIUS, middle + CIRCLE_RADIUS, WIDTH)
@@ -120,3 +125,32 @@ class YoloPitchDetector:
             for index, (x, y, confidence) in enumerate(rows)
             if confidence >= self._min_confidence
         ]
+
+
+# When the points disagree with each other by more than this, in meters, the frame is
+# reported as unknown instead of guessing.
+MAX_TYPICAL_ERROR = 1.5
+
+
+def find_homography(points: list[PitchPoint]) -> np.ndarray | None:
+    """Find the conversion from pixels in this frame to meters on the pitch.
+
+    A homography is a 3x3 table of numbers that converts between two views of the same flat
+    surface: here, the grass as the camera sees it and as seen from above. Four points are
+    enough to calculate it. With more, this finds the one that fits all of them best.
+    """
+    if len(points) < 4:
+        return None
+    seen = np.array([(point.x, point.y) for point in points])
+    real = np.array([PITCH_POINTS[point.index] for point in points])
+    homography, _ = cv2.findHomography(seen, real)
+    if homography is None:
+        return None
+    errors = np.linalg.norm(to_meters(homography, seen) - real, axis=1)
+    return homography if np.median(errors) <= MAX_TYPICAL_ERROR else None
+
+
+def to_meters(homography: np.ndarray, pixels: np.ndarray) -> np.ndarray:
+    """Convert rows of (x, y) from pixels to meters. Only correct for things on the grass."""
+    points = pixels.astype(float).reshape(-1, 1, 2)
+    return cv2.perspectiveTransform(points, homography).reshape(-1, 2)

@@ -6,19 +6,25 @@ ball, what someone's role is, and which team they play for. Here the whole clip 
 
 from collections import Counter, defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import hypot
 from typing import Any
 
 import numpy as np
 
 from football_analyzer.ball import BallCandidate, BallPosition, choose_ball_path
+from football_analyzer.pitch import PitchPoint, find_homography, to_meters
 from football_analyzer.teams import Team, median_color, split_into_teams, to_hex
 from football_analyzer.tracking import Role, TrackedPerson
 
 # The model often calls a goalkeeper a player but almost never the other way around, so
 # this share of "goalkeeper" frames is enough to decide.
 MIN_GOALKEEPER_SHARE = 0.1
+# Positions on the pitch are averaged over this long before and after each frame, because
+# the boxes and the pitch points shake a little.
+SMOOTHING_SECONDS = 0.2
+
+Position = tuple[float, float]  # (x, y) on the pitch in meters, see pitch.py
 
 
 @dataclass(frozen=True)
@@ -36,23 +42,35 @@ class FrameObservation:
     people: list[TrackedPerson]
     shirt_colors: dict[int, np.ndarray]  # by track id; people with no clear shirt are absent
     ball_candidates: list[BallCandidate]
+    pitch_points: list[PitchPoint] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
 class Person:
-    """One person in one frame. `team` is None for referees and when it isn't known."""
+    """One person in one frame. `team` is None for referees and when it isn't known.
+
+    `position` is where their feet are on the pitch, in meters, or None if not known.
+    """
 
     track_id: int
     role: Role
     team: Team | None
     box: tuple[float, float, float, float]
     confidence: float
+    position: Position | None = None
 
 
 @dataclass(frozen=True)
 class FrameAnalysis:
+    """`to_pitch` converts pixels to meters, and is None if the pitch wasn't recognized.
+
+    `ball_position` is in meters. It is wrong while the ball is in the air.
+    """
+
     people: list[Person]
     ball: BallPosition | None
+    ball_position: Position | None = None
+    to_pitch: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -78,7 +96,7 @@ class ClipAnalysis:
                 {
                     "frame": number,
                     "time": round(number / self.video.fps, 3),
-                    "ball": _ball_to_dict(frame.ball),
+                    "ball": _ball_to_dict(frame.ball, frame.ball_position),
                     "people": [_person_to_dict(person) for person in frame.people],
                 }
                 for number, frame in enumerate(self.frames)
@@ -110,6 +128,8 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
     ball = choose_ball_path(
         [observation.ball_candidates for observation in observations], video.fps, video.width
     )
+    homographies = [find_homography(observation.pitch_points) for observation in observations]
+    positions = positions_on_pitch(observations, homographies, video.fps)
     frames = [
         FrameAnalysis(
             people=[
@@ -119,12 +139,17 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
                     teams.get(person.track_id),
                     person.box,
                     person.confidence,
+                    positions.get((number, person.track_id)),
                 )
                 for person in observation.people
             ],
-            ball=position,
+            ball=ball_in_frame,
+            ball_position=_ball_on_pitch(ball_in_frame, homography),
+            to_pitch=homography,
         )
-        for observation, position in zip(observations, ball, strict=True)
+        for number, (observation, ball_in_frame, homography) in enumerate(
+            zip(observations, ball, homographies, strict=True)
+        )
     ]
     return ClipAnalysis(video, shirt_color_by_team, frames)
 
@@ -142,6 +167,35 @@ def decide_roles(observations: list[FrameObservation]) -> dict[int, Role]:
         is_goalkeeper = count[Role.GOALKEEPER] >= MIN_GOALKEEPER_SHARE * count.total()
         roles[track_id] = Role.GOALKEEPER if is_goalkeeper else role
     return roles
+
+
+def positions_on_pitch(
+    observations: list[FrameObservation], homographies: list[np.ndarray | None], fps: float
+) -> dict[tuple[int, int], Position]:
+    """Return where each person's feet are, in meters, by (frame number, track id)."""
+    measured: dict[tuple[int, int], np.ndarray] = {}
+    for number, (observation, homography) in enumerate(
+        zip(observations, homographies, strict=True)
+    ):
+        if homography is None:
+            continue
+        for person in observation.people:
+            left, _, right, bottom = person.box
+            feet = np.array([[(left + right) / 2, bottom]])
+            measured[number, person.track_id] = to_meters(homography, feet)[0]
+
+    smoothed = {}
+    for (number, track_id), position in measured.items():
+        values = [position]
+        for step in range(1, round(SMOOTHING_SECONDS * fps) + 1):
+            before = measured.get((number - step, track_id))
+            after = measured.get((number + step, track_id))
+            # Only in pairs. Using one side alone would pull a runner back or forward.
+            if before is not None and after is not None:
+                values += [before, after]
+        x, y = np.mean(values, axis=0)
+        smoothed[number, track_id] = (float(x), float(y))
+    return smoothed
 
 
 def goalkeeper_teams(
@@ -176,13 +230,25 @@ def _distance_between_feet(one: TrackedPerson, other: TrackedPerson) -> float:
     return hypot((left + right - other_left - other_right) / 2, bottom - other_bottom)
 
 
-def _ball_to_dict(ball: BallPosition | None) -> dict[str, Any] | None:
+def _ball_on_pitch(ball: BallPosition | None, homography: np.ndarray | None) -> Position | None:
+    if ball is None or homography is None:
+        return None
+    x, y = to_meters(homography, np.array([[ball.x, ball.y]]))[0]
+    return float(x), float(y)
+
+
+def _position_to_list(position: Position | None) -> list[float] | None:
+    return None if position is None else [round(value, 2) for value in position]
+
+
+def _ball_to_dict(ball: BallPosition | None, position: Position | None) -> dict[str, Any] | None:
     if ball is None:
         return None
     return {
         "x": round(ball.x, 1),
         "y": round(ball.y, 1),
         "confidence": None if ball.confidence is None else round(ball.confidence, 3),
+        "position": _position_to_list(position),
     }
 
 
@@ -193,4 +259,5 @@ def _person_to_dict(person: Person) -> dict[str, Any]:
         "team": None if person.team is None else person.team.value,
         "box": [round(value, 1) for value in person.box],
         "confidence": round(person.confidence, 3),
+        "position": _position_to_list(person.position),
     }

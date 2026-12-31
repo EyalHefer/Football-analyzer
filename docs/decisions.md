@@ -2,6 +2,20 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## Body direction is not measured from a pose model, for now
+
+A pose model finds the joints of a body. RTMPose (the largest Halpe26 version, which also finds heels and toes) was tried on players in the sample clip, who are typically 41 pixels tall. To check it, its answer was compared with the running direction of people running at 4 meters per second or more, because someone that fast almost always faces where they run. A random guess is within 45 degrees in 25% of cases.
+
+| Within 45 degrees of the run | Frames 12-144, one frame | Frames 300-740, one frame | Frames 300-740, five frames |
+| --- | --- | --- | --- |
+| Feet | 64% | 20% | 22% |
+| Hips | 49% | 56% | 57% |
+| Shoulders | 61% | 58% | 63% |
+
+The feet only looked good in the first part because almost everyone there ran towards the camera. The model draws most feet pointing down the picture, whatever the player does. The shoulders carry real information, but in about a fifth of the cases the model takes a back for a front. Asking for agreement between the signs didn't filter those mistakes out.
+
+So for now the running direction is the only direction we report, and it says nothing about someone who stands still. This is worth trying again with closer footage, or with a model trained on small football players.
+
 ## Speed is the slope of a line through 0.8 seconds of positions
 
 The map sometimes jumps, mostly when a pitch point appears or disappears between frames. Over a short time that looks like a sprint: with 0.4 seconds the sample clip had a "run" of 15.5 meters per second, while the fastest humans reach about 12. With 0.8 seconds the highest was 9.6. A longer time would be steadier, but would blur sharp changes of direction, which matter most here. The cost is that speed is unknown for the first and last 0.2 seconds in which a person is seen.

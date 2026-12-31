@@ -10,7 +10,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 2. **Basic pipeline.** Ball detection good enough to use, team assignment, JSON output per frame. *Done.*
 3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography). *Done.*
 4. **Movement.** The speed and running direction of each player, in meters, smoothed over time. *Done.*
-5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear.
+5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear. *Tried and postponed: not reliable at this picture size, see `docs/decisions.md`.*
 6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes.
 7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate?
 8. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it?

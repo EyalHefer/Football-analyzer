@@ -33,15 +33,28 @@ def place_in_one_second(person: Person) -> tuple[float, float] | None:
     return person.position[0] + person.velocity[0], person.position[1] + person.velocity[1]
 
 
+def marked_people(analysis: FrameAnalysis) -> list[tuple[Person, Person]]:
+    """List each defender together with the opponent they mark."""
+    by_id = {person.track_id: person for person in analysis.people}
+    return [
+        (person, by_id[person.marking])
+        for person in analysis.people
+        if person.marking is not None and person.marking in by_id
+    ]
+
+
 def draw_frame(frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
     """Return a copy of the frame with a box and id per person, and a circle on the ball.
 
     Runners get an arrow that ends where they will be in one second if they keep going.
+    A line in the defender's color joins the feet of a defender and the opponent they mark.
 
     The circle is thick where the ball was detected and thin where it was filled in.
     """
     canvas = frame.copy()
     to_pixels = None if analysis.to_pitch is None else np.linalg.inv(analysis.to_pitch)
+    for defender, opponent in marked_people(analysis):
+        cv2.line(canvas, _feet(defender), _feet(opponent), person_color(defender), 3, cv2.LINE_AA)
     for person in analysis.people:
         left, top, right, bottom = (round(value) for value in person.box)
         color = person_color(person)
@@ -61,3 +74,8 @@ def draw_frame(frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
         thickness = 1 if analysis.ball.confidence is None else 3
         cv2.circle(canvas, center, BALL_RADIUS, BALL_COLOR, thickness, cv2.LINE_AA)
     return canvas
+
+
+def _feet(person: Person) -> tuple[int, int]:
+    left, _, right, bottom = person.box
+    return round((left + right) / 2), round(bottom)

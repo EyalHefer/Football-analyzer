@@ -11,7 +11,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 3. **Mini-map.** Detect pitch landmarks and convert pixels to pitch coordinates (homography). *Done.*
 4. **Movement.** The speed and running direction of each player, in meters, smoothed over time. *Done.*
 5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear. *Tried and postponed: not reliable at this picture size, see `docs/decisions.md`.*
-6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes.
+6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes. *Done.*
 7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate?
 8. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it?
 9. **Server.** FastAPI and a background job queue, in Docker.
@@ -64,3 +64,13 @@ Measured on the first 150 frames of the sample clip:
 
 - An arrow shows where a runner will be in one second. Compared with where they really were a second later, it was off by 0.8 meters (median), while assuming they stand still was off by 3.5. The direction was within 45 degrees in 98% of cases. Both sides of this comparison use the same map, so it doesn't show errors of the map itself.
 - In the first 10 frames or so the map itself moves, and all the far players seem to run towards the camera at up to 9 meters per second. These speeds are too high.
+
+## Findings from milestone 6
+
+Measured on all 750 frames of the sample clip. The method was built while looking at this clip, so other clips still have to be tried:
+
+- After repairing the ids, there are exactly 10 outfield players in each team, and each of them keeps one id for the whole clip. The tracker had given three players a new id, and swapped two opponents (8 and 22) who hid each other around frame 280. A few false detections that last a frame or so are left.
+- Defenders mark someone in 52% of the time, typically from 4 meters away. The rest of the time they are more than about 6 meters from everyone, for example when they guard an area.
+- There is no correct answer to compare with. Two indirect checks were made. A defender's movement, after removing the average movement of their team, follows the marked opponent (correlation 0.31) more than the nearest other opponent (0.16). And changing each setting up and down changed whether someone counts as marking in up to 14% of cases, but almost never whom they mark.
+- The team with the ball was checked by eye in close-ups around the changes, and matched them. During a long pass it is still the team that kicked it.
+- Marking says who a defender stayed close to. It can't tell whether that was their task.

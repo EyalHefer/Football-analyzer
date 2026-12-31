@@ -146,11 +146,14 @@ def find_homography(points: list[PitchPoint]) -> np.ndarray | None:
     homography, _ = cv2.findHomography(seen, real)
     if homography is None:
         return None
-    errors = np.linalg.norm(to_meters(homography, seen) - real, axis=1)
+    errors = np.linalg.norm(convert(homography, seen) - real, axis=1)
     return homography if np.median(errors) <= MAX_TYPICAL_ERROR else None
 
 
-def to_meters(homography: np.ndarray, pixels: np.ndarray) -> np.ndarray:
-    """Convert rows of (x, y) from pixels to meters. Only correct for things on the grass."""
-    points = pixels.astype(float).reshape(-1, 1, 2)
+def convert(homography: np.ndarray, rows: np.ndarray) -> np.ndarray:
+    """Convert rows of (x, y), from pixels to meters or back, depending on the homography.
+
+    Only correct for things on the grass.
+    """
+    points = rows.astype(float).reshape(-1, 1, 2)
     return cv2.perspectiveTransform(points, homography).reshape(-1, 2)

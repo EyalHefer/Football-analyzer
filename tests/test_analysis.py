@@ -5,11 +5,14 @@ import pytest
 
 from football_analyzer.analysis import (
     FrameObservation,
+    Track,
     VideoInfo,
     analyze_clip,
     decide_roles,
     goalkeeper_teams,
-    positions_on_pitch,
+    measure_positions,
+    measure_velocities,
+    smooth_positions,
 )
 from football_analyzer.ball import BallCandidate
 from football_analyzer.teams import Team
@@ -73,6 +76,8 @@ def test_result_can_be_saved_as_json():
         "box": [0, 100, 20, 160],
         "confidence": 0.9,
         "position": None,
+        "velocity": None,
+        "speed": None,
     }
     assert [someone["team"] for someone in last["people"]] == ["A", "B", None]
 
@@ -85,27 +90,46 @@ def test_missing_ball_is_null_in_the_json():
 TEN_PIXELS_PER_METER = np.diag([0.1, 0.1, 1.0])
 
 
+def moving(xs: list[float]) -> Track:
+    """Measured positions of one person whose box is at these places, one per frame."""
+    frames = [seen(person(1, x=x)) for x in xs]
+    return measure_positions(frames, [TEN_PIXELS_PER_METER] * len(frames))
+
+
 def test_position_is_the_feet_in_meters():
     # The box is 20 pixels wide and ends at y=160, so the feet are at (310, 160).
-    positions = positions_on_pitch([seen(person(1, x=300))], [TEN_PIXELS_PER_METER], fps=25)
-    assert positions[0, 1] == pytest.approx((31, 16))
+    assert moving([300])[0, 1] == pytest.approx((31, 16))
+
+
+def test_position_is_unknown_when_the_pitch_is_not_recognized():
+    measured = measure_positions([seen(person(1))] * 2, [TEN_PIXELS_PER_METER, None])
+    assert set(measured) == {(0, 1)}
 
 
 def test_shaking_is_smoothed():
-    frames = [seen(person(1, x=300 + (10 if number % 2 else -10))) for number in range(21)]
-    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER] * 21, fps=25)
-    assert positions[10, 1] == pytest.approx((31, 16), abs=0.1)
+    shaking = moving([310 if number % 2 else 290 for number in range(21)])
+    assert smooth_positions(shaking, fps=25)[10, 1] == pytest.approx((31, 16), abs=0.1)
 
 
 def test_smoothing_does_not_hold_back_a_runner_even_at_the_ends():
-    frames = [seen(person(1, x=10 * number)) for number in range(20)]
-    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER] * 20, fps=25)
-    assert [positions[number, 1][0] for number in range(20)] == pytest.approx(
+    running = moving([10 * number for number in range(20)])
+    smoothed = smooth_positions(running, fps=25)
+    assert [smoothed[number, 1][0] for number in range(20)] == pytest.approx(
         [number + 1 for number in range(20)]
     )
 
 
-def test_position_is_unknown_when_the_pitch_is_not_recognized():
-    frames = [seen(person(1))] * 2
-    positions = positions_on_pitch(frames, [TEN_PIXELS_PER_METER, None], fps=25)
-    assert set(positions) == {(0, 1)}
+def test_velocity_has_the_right_size_and_direction():
+    # 2 pixels to the left per frame is 0.2 meters, 25 times a second.
+    velocities = measure_velocities(moving([500 - 2 * number for number in range(30)]), fps=25)
+    assert velocities[15, 1] == pytest.approx((-5, 0))
+
+
+def test_shaking_does_not_look_like_running():
+    shaking = moving([302 if number % 2 else 300 for number in range(30)])
+    assert np.linalg.norm(measure_velocities(shaking, fps=25)[15, 1]) < 0.5
+
+
+def test_velocity_is_unknown_at_the_ends_and_for_a_brief_sighting():
+    assert set(measure_velocities(moving([300] * 30), fps=25)) == {(n, 1) for n in range(5, 25)}
+    assert measure_velocities(moving([300] * 5), fps=25) == {}

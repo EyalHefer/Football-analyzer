@@ -2,6 +2,12 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## Speed is the slope of a line through 0.8 seconds of positions
+
+The map sometimes jumps, mostly when a pitch point appears or disappears between frames. Over a short time that looks like a sprint: with 0.4 seconds the sample clip had a "run" of 15.5 meters per second, while the fastest humans reach about 12. With 0.8 seconds the highest was 9.6. A longer time would be steadier, but would blur sharp changes of direction, which matter most here. The cost is that speed is unknown for the first and last 0.2 seconds in which a person is seen.
+
+Giving each pitch point a weight by the model's confidence was also tried, so that points would fade in instead of appearing at once. The biggest jump stayed at 2 meters, so it was left out.
+
 ## Pitch points come from a ready-made model, measured on a real-size pitch
 
 roboflow/sports publishes a model that finds 32 known points of the pitch. It runs at 640 pixels wide: on seven frames from across the sample clip it found 8 to 17 points per frame, while at 1280 it found 5 to 10, was three times slower, and in frame 300 it placed points that were outside the picture on its edge, which bent the whole map.

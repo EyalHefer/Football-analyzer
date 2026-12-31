@@ -4,7 +4,7 @@
 
 Turns broadcast football footage into a tactical map, showing covered and open space, and which passing lanes are open or blocked.
 
-**Status:** early development. Today it follows every person in a clip with a stable id, splits the players into teams, finds the ball, shows everyone on a top-down map of the pitch, and saves it all as JSON. The [plan](docs/plan.md) lists what comes next.
+**Status:** early development. Today it follows every person in a clip with a stable id, splits the players into teams, finds the ball, shows on a top-down map where everyone is and where they are running, and saves it all as JSON. The [plan](docs/plan.md) lists what comes next.
 
 ## Run it in Colab
 
@@ -46,11 +46,11 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
   "teams": {"A": {"shirt_color": "#f9f9f2"}, "B": {"shirt_color": "#677176"}},
   "frames": [
     {
-      "frame": 0,
-      "time": 0.0,
-      "ball": {"x": 228.1, "y": 418.6, "confidence": 0.86, "position": [12.42, 28.56]},
+      "frame": 50,
+      "time": 2.0,
+      "ball": {"x": 371.9, "y": 446.4, "confidence": 0.857, "position": [14.32, 32.99]},
       "people": [
-        {"id": 1, "role": "player", "team": "A", "box": [1460.2, 370.1, 1496.8, 449.3], "confidence": 0.93, "position": [57.0, 27.12]}
+        {"id": 1, "role": "player", "team": "A", "box": [1469.5, 436.8, 1492.3, 488.3], "confidence": 0.912, "position": [58.11, 32.71], "velocity": [0.88, 3.19], "speed": 3.31}
       ]
     }
   ]
@@ -59,6 +59,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 
 - `ball` is `null` when the ball wasn't found. Its `confidence` is `null` when the position was filled in between two detections.
 - `position` is `[x, y]`: `x` runs along the pitch from the left goal line (0 to 105), and `y` runs across it from the far touchline towards the camera (0 to 68). For people it is where their feet are. For the ball it is wrong while the ball is in the air. It is `null` when the pitch wasn't recognized.
+- `velocity` is how many meters the person moves along `x` and `y` in a second, and `speed` is the same without the direction. Both are `null` when the person was seen too briefly, and at the very start and end of a clip.
 - `role` is `player`, `goalkeeper` or `referee`. `team` is `null` for referees.
 
 ## How it works
@@ -69,7 +70,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 | `ball.py` | Finds things that look like the ball, then picks the path one real ball could take |
 | `teams.py` | Reads shirt colors and splits the players into two teams (k-means) |
 | `pitch.py` | Finds known points of the pitch and uses them to convert pixels to meters (homography) |
-| `analysis.py` | Combines all frames into one result: roles, teams, ball, positions. Defines the JSON |
+| `analysis.py` | Combines all frames into one result: roles, teams, ball, positions, speeds. Defines the JSON |
 | `rendering.py` | Draws the result on a frame |
 | `minimap.py` | Draws the top-down map |
 | `pipeline.py` | Reads the video, runs the steps above, writes the annotated video |

@@ -2,7 +2,14 @@ import numpy as np
 
 from football_analyzer.analysis import FrameAnalysis, Person
 from football_analyzer.ball import BallPosition
-from football_analyzer.rendering import COLOR_BY_TEAM, REFEREE_COLOR, draw_frame, person_color
+from football_analyzer.opened import OpenedSpace
+from football_analyzer.rendering import (
+    COLOR_BY_TEAM,
+    OPENED_COLOR,
+    REFEREE_COLOR,
+    draw_frame,
+    person_color,
+)
 from football_analyzer.teams import Team
 from football_analyzer.tracking import Role
 
@@ -57,3 +64,17 @@ def test_line_joins_a_defender_and_the_opponent_they_mark():
     assert between_them(8) == COLOR_BY_TEAM[Team.B]
     assert between_them(None) == (0, 0, 0)
     assert between_them(99) == (0, 0, 0)  # the opponent isn't in this frame
+
+
+def test_opened_space_is_painted_and_its_runner_gets_a_second_box():
+    squares = np.zeros((68, 105), dtype=bool)
+    squares[2:8, 10:15] = True  # x from 100 to 150 and y from 20 to 80, in pixels
+    runner = Person(7, Role.PLAYER, Team.A, BOX, 0.9)
+
+    def drawn(opened: list[OpenedSpace]) -> np.ndarray:
+        frame = FrameAnalysis([runner], None, to_pitch=np.diag([0.1, 0.1, 1.0]), opened=opened)
+        return draw_frame(blank_frame(), frame)
+
+    painted = drawn([OpenedSpace(1, 2, (12.0, 5.0), squares, runner=7)])
+    assert painted[50, 125].any() and not drawn([])[50, 125].any()
+    assert tuple(painted[60, BOX[0] - 5]) == OPENED_COLOR

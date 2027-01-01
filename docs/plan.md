@@ -2,6 +2,8 @@
 
 A web app that takes a clip of one move or attack and shows how the players move without the ball: where each player is, where they are running, which way their body faces, who is marking whom, and which space each run opens. The results appear on the video and on a top-down map of the pitch.
 
+The main thing to show is a chain of events, painted on the grass: a defender leaves their place to go to an opponent, space opens behind them, and another opponent runs into it.
+
 The analysis is about a single move, not a whole match, so possession, distance and speed statistics are out of scope. Speed and direction are used to understand a run, not to rank players.
 
 ## Milestones
@@ -12,7 +14,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 4. **Movement.** The speed and running direction of each player, in meters, smoothed over time. *Done.*
 5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear. *Tried and postponed: not reliable at this picture size, see `docs/decisions.md`.*
 6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes. *Done.*
-7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate? *The map of space is done; the questions about each run are next.*
+7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate? *The map of space is done, and so is the space that opens behind a defender who leaves. Runs that pull a defender away are next.*
 8. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it?
 9. **Server.** FastAPI and a background job queue, in Docker.
 10. **Web UI.** Pause, step through frames, toggle layers, click a player to see their options. Playwright tests.
@@ -83,3 +85,8 @@ Measured on the sample clip:
 - An attacker who is marked typically has 100 square meters of space, and one who is free has 200. This is expected, because both are based on the distance to opponents, but it shows that they agree.
 - The space of a player usually changes by 1 square meter between frames, and by up to 5 in 95% of cases. There are rare jumps of up to 140, which were not looked into.
 - Players outside the picture are not known. When a goalkeeper isn't seen, the space near them may look more open than it is.
+- The space behind a defender who leaves was found three times in the 30 seconds. All three were looked at in still frames or as numbers, not compared with what a coach would say.
+  - 19 goes to 7 (frames 198-251): up to 87 square meters open, and 2 runs towards them the whole time. 2 is in that space about two seconds later, but by then their team had lost the ball for a while.
+  - 15 goes to 1 (frames 152-164), and 9 runs towards the space.
+  - 8 goes to 13 (frames 63-83), and 22 runs towards the space for part of the time.
+  - Only the first case was found with every setting we tried. With stricter settings the other two disappear, and with a minimum of 25 square meters instead of 40 there are eight cases.

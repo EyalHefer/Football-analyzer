@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## Opened space is measured against a defender who stayed
+
+An area without defenders isn't always news: most of the pitch is empty. What matters is space that opened because someone left. So for each defender who moves at least 3 meters more than their team and ends up near an opponent, we ask which squares their team would still reach first if they had stayed. The ones an opponent now reaches first are the space they opened. "Stayed" means moving along with the average of their team, because a whole team that moves up the pitch isn't leaving anyone's place.
+
+Only the largest connected piece behind the defender, on the side of their own goal, is shown, and only from 40 square meters and half a second. The numbers are our choice and decide how many cases are found. An opponent counts as running into the space if they run, are at most 10 meters away and get closer.
+
+The cost is that this assumes the other players would have done the same if the defender had stayed, which nobody can know.
+
 ## A square belongs to whoever is nearest to it in 0.7 seconds
 
 The simple way to divide the pitch is to give each square to the nearest player. That ignores that a running player can't turn around at once. So each player is first moved to where they will be in 0.7 seconds, a common estimate of the time to react, and then the nearest one gets the square. This predicted much better who would be nearest a second later (see `docs/plan.md`). A value of 1 second did slightly better, but was not chosen, because it would be tuned to the very question we tested with.

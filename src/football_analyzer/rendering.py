@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 
 from football_analyzer.analysis import FrameAnalysis, Person
+from football_analyzer.opened import OpenedSpace
 from football_analyzer.pitch import convert
 from football_analyzer.teams import Team
 from football_analyzer.tracking import Role
@@ -14,6 +15,8 @@ REFEREE_COLOR = (0, 215, 255)
 UNKNOWN_COLOR = (170, 170, 170)
 BALL_COLOR = (255, 255, 255)
 BALL_RADIUS = 14
+OPENED_COLOR = (0, 230, 255)
+OPENED_STRENGTH = 0.45  # how much of the color is mixed into the grass
 # In meters per second. Slower than this is walking or standing, and gets no arrow.
 RUNNING_SPEED = 2.0
 
@@ -49,10 +52,16 @@ def draw_frame(frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
     Runners get an arrow that ends where they will be in one second if they keep going.
     A line in the defender's color joins the feet of a defender and the opponent they mark.
 
+    Space that a defender left open is painted on the grass, with a white arrow from the
+    place they left, and a thick box around an opponent who runs into it.
+
     The circle is thick where the ball was detected and thin where it was filled in.
     """
     canvas = frame.copy()
     to_pixels = None if analysis.to_pitch is None else np.linalg.inv(analysis.to_pitch)
+    if to_pixels is not None:
+        for space in analysis.opened:
+            _draw_opened_space(canvas, space, analysis.people, to_pixels)
     for defender, opponent in marked_people(analysis):
         cv2.line(canvas, _feet(defender), _feet(opponent), person_color(defender), 3, cv2.LINE_AA)
     for person in analysis.people:
@@ -74,6 +83,33 @@ def draw_frame(frame: np.ndarray, analysis: FrameAnalysis) -> np.ndarray:
         thickness = 1 if analysis.ball.confidence is None else 3
         cv2.circle(canvas, center, BALL_RADIUS, BALL_COLOR, thickness, cv2.LINE_AA)
     return canvas
+
+
+def _draw_opened_space(
+    canvas: np.ndarray, space: OpenedSpace, people: list[Person], to_pixels: np.ndarray
+) -> None:
+    # Ten pixels per meter and a blur turn the squares into an area with smooth edges.
+    squares = cv2.resize(space.squares.astype(np.uint8) * 255, None, fx=10, fy=10)
+    squares = cv2.GaussianBlur(squares, (0, 0), 8)
+    size = (canvas.shape[1], canvas.shape[0])
+    area = cv2.warpPerspective(squares, to_pixels @ np.diag([0.1, 0.1, 1.0]), size) > 127
+    mixed = canvas[area] * (1 - OPENED_STRENGTH) + np.array(OPENED_COLOR) * OPENED_STRENGTH
+    canvas[area] = mixed.astype(np.uint8)
+    for person in people:
+        if person.track_id == space.defender:
+            x, y = convert(to_pixels, np.array([space.place]))[0].tolist()
+            cv2.arrowedLine(
+                canvas,
+                (round(x), round(y)),
+                _feet(person),
+                BALL_COLOR,
+                2,
+                cv2.LINE_AA,
+                tipLength=0.1,
+            )
+        if person.track_id == space.runner:
+            left, top, right, bottom = (round(value) for value in person.box)
+            cv2.rectangle(canvas, (left - 5, top - 5), (right + 5, bottom + 5), OPENED_COLOR, 4)
 
 
 def _feet(person: Person) -> tuple[int, int]:

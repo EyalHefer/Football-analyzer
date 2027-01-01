@@ -15,6 +15,7 @@ import numpy as np
 from football_analyzer.ball import BallCandidate, BallPosition, choose_ball_path
 from football_analyzer.identity import find_old_ids, find_shirt_changes
 from football_analyzer.marking import MIN_SEEN_SECONDS, find_marking, find_teams_with_ball
+from football_analyzer.opened import OpenedSpace, find_opened_space
 from football_analyzer.pitch import PitchPoint, convert, find_homography
 from football_analyzer.space import (
     controlled_squares,
@@ -90,7 +91,7 @@ class FrameAnalysis:
 
     `ball_position` is in meters. It is wrong while the ball is in the air.
     `control` holds the squares that each team controls, see space.py. It is empty when
-    only one team is seen.
+    only one team is seen. `opened` holds the spaces that defenders left open, see opened.py.
     """
 
     people: list[Person]
@@ -99,6 +100,7 @@ class FrameAnalysis:
     to_pitch: np.ndarray | None = None
     team_with_ball: Team | None = None
     control: dict[Team, np.ndarray] = field(default_factory=dict)
+    opened: list[OpenedSpace] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -126,6 +128,7 @@ class ClipAnalysis:
                     "time": round(number / self.video.fps, 3),
                     "ball": _ball_to_dict(frame.ball, frame.ball_position),
                     "team_with_ball": frame.team_with_ball and frame.team_with_ball.value,
+                    "opened_spaces": [_opened_to_dict(space) for space in frame.opened],
                     "people": [_person_to_dict(person) for person in frame.people],
                 }
                 for number, frame in enumerate(self.frames)
@@ -190,7 +193,18 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
             zip(observations, ball, homographies, strict=True)
         )
     ]
-    frames = [add_space(frame, (video.width, video.height), real_ids) for frame in frames]
+    frame_size = (video.width, video.height)
+    frames = [add_space(frame, frame_size, real_ids) for frame in frames]
+    opened = find_opened_space(
+        places,
+        {key: (float(speed[0]), float(speed[1])) for key, speed in velocities.items()},
+        {i: teams[i] for i in real_ids},
+        {i for i in real_ids if roles[i] is Role.GOALKEEPER},
+        teams_with_ball,
+        [None if h is None else visible_squares(h, frame_size) for h in homographies],
+        video.fps,
+    )
+    frames = [replace(frame, opened=found) for frame, found in zip(frames, opened, strict=True)]
     return ClipAnalysis(video, {team: to_hex(color) for team, color in team_colors.items()}, frames)
 
 
@@ -444,4 +458,13 @@ def _person_to_dict(person: Person) -> dict[str, Any]:
         "marking": person.marking,
         "space": person.space,
         "speed": None if person.speed is None else round(person.speed, 2),
+    }
+
+
+def _opened_to_dict(space: OpenedSpace) -> dict[str, Any]:
+    return {
+        "defender": space.defender,
+        "target": space.target,
+        "runner": space.runner,
+        "area": space.area,
     }

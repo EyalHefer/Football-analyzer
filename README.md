@@ -50,6 +50,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
       "time": 2.0,
       "ball": {"x": 371.9, "y": 446.4, "confidence": 0.857, "position": [14.32, 32.99]},
       "team_with_ball": "B",
+      "opened_spaces": [],
       "people": [
         {"id": 1, "role": "player", "team": "A", "box": [1469.5, 436.8, 1492.3, 488.3], "confidence": 0.912, "position": [58.11, 32.71], "velocity": [0.88, 3.19], "marking": 15, "space": 188, "speed": 3.31}
       ]
@@ -62,6 +63,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 - `position` is `[x, y]`: `x` runs along the pitch from the left goal line (0 to 105), and `y` runs across it from the far touchline towards the camera (0 to 68). For people it is where their feet are. For the ball it is wrong while the ball is in the air. It is `null` when the pitch wasn't recognized.
 - `velocity` is how many meters the person moves along `x` and `y` in a second, and `speed` is the same without the direction. Both are `null` when the person was seen too briefly, and at the very start and end of a clip.
 - `team_with_ball` is the team that had the ball last, or `null` before anyone had it.
+- `opened_spaces` lists the spaces that are open because a defender left their place. Each has the ids of the `defender`, of the `target` they went to and of the `runner` who runs into the space (or `null`), and the `area` in square meters. On the video and the map these are yellow.
 - `marking` is the id of the opponent that this player marks: the one they stay close to over time. It is `null` when they mark nobody, and for everyone in the team with the ball.
 - `space` is how many square meters within 10 meters of the player they would reach before any opponent. The most possible is about 314. Only the part of the pitch that the camera shows is counted.
 - `role` is `player`, `goalkeeper` or `referee`. `team` is `null` for referees.
@@ -77,6 +79,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 | `identity.py` | Repairs ids that the tracker lost or swapped when players hid each other |
 | `marking.py` | Finds which team has the ball, and whom each defender marks |
 | `space.py` | Finds which part of the pitch each team and player would reach first |
+| `opened.py` | Finds the space that opens behind a defender who goes to an opponent, and who runs into it |
 | `steady.py` | Chooses one option per frame without jumping back and forth. Used by `identity.py` and `marking.py` |
 | `analysis.py` | Combines all frames into one result: roles, teams, ball, positions, speeds, marking. Defines the JSON |
 | `rendering.py` | Draws the result on a frame |

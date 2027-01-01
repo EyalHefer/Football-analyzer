@@ -16,6 +16,8 @@ from football_analyzer.pitch import (
 from football_analyzer.rendering import (
     BALL_COLOR,
     COLOR_BY_TEAM,
+    OPENED_COLOR,
+    OPENED_STRENGTH,
     marked_people,
     person_color,
     place_in_one_second,
@@ -44,7 +46,7 @@ def draw_minimap(
 
     The part of the pitch that the camera doesn't show is darker: nobody is drawn there
     because we can't see it, not because it is empty. Grass in a team's color is controlled
-    by that team, and plain grass is contested.
+    by that team, and plain grass is contested. Yellow is space that a defender left open.
     """
     if analysis.to_pitch is None:
         return None
@@ -64,11 +66,15 @@ def draw_minimap(
     columns = np.floor(np.arange(map_width) / scale - BORDER).astype(int)
     rows = np.floor(np.arange(map_height) / scale - BORDER).astype(int)
     on_pitch = (rows[:, None] >= 0) & (rows[:, None] < WIDTH) & (columns >= 0) & (columns < LENGTH)
-    for team, squares in analysis.control.items():
+    layers = [
+        (squares, CONTROL_STRENGTH, COLOR_BY_TEAM[team])
+        for team, squares in analysis.control.items()
+    ] + [(space.squares, OPENED_STRENGTH, OPENED_COLOR) for space in analysis.opened]
+    for squares, strength, team_color in layers:
         height, width = squares.shape
         under = squares[rows.clip(0, height - 1)[:, None], columns.clip(0, width - 1)]
-        color = np.array(GRASS) + CONTROL_STRENGTH * np.subtract(COLOR_BY_TEAM[team], GRASS)
-        canvas[under & on_pitch] = color.astype(np.uint8)
+        mixed = np.array(GRASS) + strength * np.subtract(team_color, GRASS)
+        canvas[under & on_pitch] = mixed.astype(np.uint8)
 
     middle = WIDTH / 2
     boxes = [(0.0, 0.0, LENGTH, WIDTH)]

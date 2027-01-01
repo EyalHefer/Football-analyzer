@@ -13,13 +13,20 @@ from football_analyzer.pitch import (
     PENALTY_AREA_WIDTH,
     WIDTH,
 )
-from football_analyzer.rendering import BALL_COLOR, marked_people, person_color, place_in_one_second
+from football_analyzer.rendering import (
+    BALL_COLOR,
+    COLOR_BY_TEAM,
+    marked_people,
+    person_color,
+    place_in_one_second,
+)
 
 MAP_SHARE = 0.22  # of the frame's width
 BORDER = 3.0  # meters of grass shown around the pitch; people further away are left out
 GRASS = (70, 120, 60)
 UNSEEN_GRASS = (40, 60, 35)
 LINE = (200, 200, 200)
+CONTROL_STRENGTH = 0.35  # how much of a team's color is mixed into the grass it controls
 
 
 def add_minimap(frame: np.ndarray, analysis: FrameAnalysis) -> None:
@@ -36,7 +43,8 @@ def draw_minimap(
     """Return the map as a picture, or None if this frame couldn't be placed on the pitch.
 
     The part of the pitch that the camera doesn't show is darker: nobody is drawn there
-    because we can't see it, not because it is empty.
+    because we can't see it, not because it is empty. Grass in a team's color is controlled
+    by that team, and plain grass is contested.
     """
     if analysis.to_pitch is None:
         return None
@@ -52,6 +60,15 @@ def draw_minimap(
     visible = cv2.warpPerspective(white, to_map @ analysis.to_pitch, (map_width, map_height))
     canvas = np.full((map_height, map_width, 3), UNSEEN_GRASS, dtype=np.uint8)
     canvas[visible > 127] = GRASS
+    # Which square of the pitch is under each pixel of the map.
+    columns = np.floor(np.arange(map_width) / scale - BORDER).astype(int)
+    rows = np.floor(np.arange(map_height) / scale - BORDER).astype(int)
+    on_pitch = (rows[:, None] >= 0) & (rows[:, None] < WIDTH) & (columns >= 0) & (columns < LENGTH)
+    for team, squares in analysis.control.items():
+        height, width = squares.shape
+        under = squares[rows.clip(0, height - 1)[:, None], columns.clip(0, width - 1)]
+        color = np.array(GRASS) + CONTROL_STRENGTH * np.subtract(COLOR_BY_TEAM[team], GRASS)
+        canvas[under & on_pitch] = color.astype(np.uint8)
 
     middle = WIDTH / 2
     boxes = [(0.0, 0.0, LENGTH, WIDTH)]

@@ -2,6 +2,14 @@
 
 Newest first. Each entry says what was chosen, why, and what it costs.
 
+## A square belongs to whoever is nearest to it in 0.7 seconds
+
+The simple way to divide the pitch is to give each square to the nearest player. That ignores that a running player can't turn around at once. So each player is first moved to where they will be in 0.7 seconds, a common estimate of the time to react, and then the nearest one gets the square. This predicted much better who would be nearest a second later (see `docs/plan.md`). A value of 1 second did slightly better, but was not chosen, because it would be tuned to the very question we tested with.
+
+Full pitch control models also give a probability, and a top speed for each player. That needs settings we can't check with one clip. Instead, a square is shown as contested when the two teams are within 2 meters of each other.
+
+A player's own space counts only squares within 10 meters, because otherwise someone at the edge of the picture would own half of an empty pitch. Teammates don't take space from each other: the question is whether an opponent would get there first.
+
 ## Marking is the opponent a defender stays close to over time
 
 For each defender and opponent we measure how far the defender is from a spot 1 meter from the opponent, towards the defender's goal. Picking the nearest opponent in each frame would change every time someone runs past. So the choice is made over the whole clip: changing to another opponent has a price, and it only pays off if the new one stays closer for a while. "Marks nobody" is one of the choices, for a defender who is more than 6 meters from every spot. The best choice is found with dynamic programming, the same idea as the ball's path.

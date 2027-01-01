@@ -79,6 +79,7 @@ def test_result_can_be_saved_as_json():
         "position": None,
         "velocity": None,
         "marking": None,
+        "space": None,
         "speed": None,
     }
     assert [someone["team"] for someone in last["people"]] == ["A", "B", None]
@@ -163,3 +164,21 @@ def test_ids_swapped_between_the_teams_are_swapped_back():
     for frame in (result.frames[0], result.frames[-1]):
         found = [(p.track_id, p.team, p.box[0]) for p in frame.people[:2]]
         assert found == [(1, Team.A, 300), (2, Team.B, 320)]
+
+
+def test_players_get_space_and_a_brief_false_detection_takes_none():
+    shirts = {1: WHITE, 2: BLUE}
+    frame = on_pitch([person(1, x=300), person(2, x=600)], shirts)
+    false = on_pitch([person(1, x=300), person(2, x=600), person(3, x=310)], shirts | {3: BLUE})
+
+    result = analyze_clip(VIDEO, [frame] * 40 + [false] * 5)
+
+    before, after = result.frames[20].people, result.frames[-1].people
+    assert before[0].space is not None
+    assert [someone.space for someone in after] == [before[0].space, before[1].space, None]
+
+
+def test_space_is_unknown_when_the_pitch_is_not_recognized():
+    result = analyze_clip(VIDEO, [seen(person(1), person(2, x=300))] * 40)
+    assert result.frames[20].people[0].space is None
+    assert result.frames[20].control == {}

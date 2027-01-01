@@ -12,7 +12,7 @@ The analysis is about a single move, not a whole match, so possession, distance 
 4. **Movement.** The speed and running direction of each player, in meters, smoothed over time. *Done.*
 5. **Body direction.** Which way each player faces, from the feet, hips and shoulders over several frames. Starts as a small experiment on near and far players, and is marked as unknown when the signs are unclear. *Tried and postponed: not reliable at this picture size, see `docs/decisions.md`.*
 6. **Marking.** Who each defender is marking: the opponent they stay close to, move with, and stand between and the goal. Includes when a marker changes. *Done.*
-7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate?
+7. **Space.** Nearest-player regions (Voronoi) first, then a pitch control model that accounts for movement. For each run: did it reach open space, pull a defender away, or open space for a teammate? *The map of space is done; the questions about each run are next.*
 8. **Passing lanes.** For each teammate of the ball carrier: is the lane open, or can a defender cut it?
 9. **Server.** FastAPI and a background job queue, in Docker.
 10. **Web UI.** Pause, step through frames, toggle layers, click a player to see their options. Playwright tests.
@@ -74,3 +74,12 @@ Measured on all 750 frames of the sample clip. The method was built while lookin
 - There is no correct answer to compare with. Two indirect checks were made. A defender's movement, after removing the average movement of their team, follows the marked opponent (correlation 0.31) more than the nearest other opponent (0.16). And changing each setting up and down changed whether someone counts as marking in up to 14% of cases, but almost never whom they mark.
 - The team with the ball was checked by eye in close-ups around the changes, and matched them. During a long pass it is still the team that kicked it.
 - Marking says who a defender stayed close to. It can't tell whether that was their task.
+
+## Findings from milestone 7, so far
+
+Measured on the sample clip:
+
+- To check the map of space, we asked which team will be nearest to each square one second later. Counting only squares within 8 meters of a player, the map was right in 93% (first half of the clip) and 96% (second half). Using only the current positions, without movement, gave 83% and 90%.
+- An attacker who is marked typically has 100 square meters of space, and one who is free has 200. This is expected, because both are based on the distance to opponents, but it shows that they agree.
+- The space of a player usually changes by 1 square meter between frames, and by up to 5 in 95% of cases. There are rare jumps of up to 140, which were not looked into.
+- Players outside the picture are not known. When a goalkeeper isn't seen, the space near them may look more open than it is.

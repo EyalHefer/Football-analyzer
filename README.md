@@ -4,7 +4,7 @@
 
 Turns broadcast football footage into a tactical map, showing covered and open space, and which passing lanes are open or blocked.
 
-**Status:** early development. Today it follows every person in a clip with a stable id, splits the players into teams, finds the ball, shows on a top-down map where everyone is, where they are running and who marks whom, and saves it all as JSON. The [plan](docs/plan.md) lists what comes next.
+**Status:** early development. Today it follows every person in a clip with a stable id, splits the players into teams, finds the ball, shows on a top-down map where everyone is, where they are running, who marks whom and which space each team controls, and saves it all as JSON. The [plan](docs/plan.md) lists what comes next.
 
 ## Run it in Colab
 
@@ -51,7 +51,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
       "ball": {"x": 371.9, "y": 446.4, "confidence": 0.857, "position": [14.32, 32.99]},
       "team_with_ball": "B",
       "people": [
-        {"id": 1, "role": "player", "team": "A", "box": [1469.5, 436.8, 1492.3, 488.3], "confidence": 0.912, "position": [58.11, 32.71], "velocity": [0.88, 3.19], "marking": 15, "speed": 3.31}
+        {"id": 1, "role": "player", "team": "A", "box": [1469.5, 436.8, 1492.3, 488.3], "confidence": 0.912, "position": [58.11, 32.71], "velocity": [0.88, 3.19], "marking": 15, "space": 188, "speed": 3.31}
       ]
     }
   ]
@@ -63,6 +63,7 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 - `velocity` is how many meters the person moves along `x` and `y` in a second, and `speed` is the same without the direction. Both are `null` when the person was seen too briefly, and at the very start and end of a clip.
 - `team_with_ball` is the team that had the ball last, or `null` before anyone had it.
 - `marking` is the id of the opponent that this player marks: the one they stay close to over time. It is `null` when they mark nobody, and for everyone in the team with the ball.
+- `space` is how many square meters within 10 meters of the player they would reach before any opponent. The most possible is about 314. Only the part of the pitch that the camera shows is counted.
 - `role` is `player`, `goalkeeper` or `referee`. `team` is `null` for referees.
 
 ## How it works
@@ -75,7 +76,8 @@ One entry per frame in `analysis.json`. `position` is in meters on the pitch, an
 | `pitch.py` | Finds known points of the pitch and uses them to convert pixels to meters (homography) |
 | `identity.py` | Repairs ids that the tracker lost or swapped when players hid each other |
 | `marking.py` | Finds which team has the ball, and whom each defender marks |
-| `steady.py` | Chooses one option per frame without jumping back and forth. Used by the two files above |
+| `space.py` | Finds which part of the pitch each team and player would reach first |
+| `steady.py` | Chooses one option per frame without jumping back and forth. Used by `identity.py` and `marking.py` |
 | `analysis.py` | Combines all frames into one result: roles, teams, ball, positions, speeds, marking. Defines the JSON |
 | `rendering.py` | Draws the result on a frame |
 | `minimap.py` | Draws the top-down map |

@@ -54,3 +54,14 @@ def test_line_joins_a_defender_and_the_opponent_they_mark():
     opponent = Person(2, Role.PLAYER, Team.A, (0, 0, 10, 10), 0.9, position=(40, 20))
     defender = Person(1, Role.PLAYER, Team.B, (0, 0, 10, 10), 0.9, position=(30, 20), marking=2)
     assert color_at(draw(defender, opponent), 35, 20) == COLOR_BY_TEAM[Team.B]
+
+
+def test_grass_gets_the_color_of_the_team_that_controls_it():
+    squares = np.zeros((68, 105), dtype=bool)
+    squares[20, 30] = True
+    frame = FrameAnalysis([], None, None, TO_PITCH, control={Team.A: squares})
+    minimap = draw_minimap(frame, FRAME_SIZE, MAP_WIDTH)
+    assert minimap is not None
+    blue, green, red = color_at(minimap, 30.5, 20.5)
+    assert red > GRASS[2] and green < GRASS[1]
+    assert color_at(minimap, 32.5, 20.5) == GRASS

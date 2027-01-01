@@ -5,7 +5,7 @@ ball, what someone's role is, and which team they play for. Here the whole clip 
 """
 
 from collections import Counter, defaultdict
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from math import hypot
 from typing import Any
@@ -14,8 +14,14 @@ import numpy as np
 
 from football_analyzer.ball import BallCandidate, BallPosition, choose_ball_path
 from football_analyzer.identity import find_old_ids, find_shirt_changes
-from football_analyzer.marking import find_marking, find_teams_with_ball
+from football_analyzer.marking import MIN_SEEN_SECONDS, find_marking, find_teams_with_ball
 from football_analyzer.pitch import PitchPoint, convert, find_homography
+from football_analyzer.space import (
+    controlled_squares,
+    distances_to_squares,
+    free_space,
+    visible_squares,
+)
 from football_analyzer.teams import Team, median_color, split_into_teams, to_hex
 from football_analyzer.tracking import Role, TrackedPerson
 
@@ -59,6 +65,7 @@ class Person:
     `position` is where their feet are on the pitch, in meters, or None if not known.
     `velocity` is how many meters they move along `x` and `y` in a second.
     `marking` is the id of the opponent they mark, or None if they mark nobody.
+    `space` is how many square meters near them they would reach before any opponent.
     """
 
     track_id: int
@@ -69,6 +76,7 @@ class Person:
     position: Position | None = None
     velocity: tuple[float, float] | None = None
     marking: int | None = None
+    space: int | None = None
 
     @property
     def speed(self) -> float | None:
@@ -81,6 +89,8 @@ class FrameAnalysis:
     """`to_pitch` converts pixels to meters, and is None if the pitch wasn't recognized.
 
     `ball_position` is in meters. It is wrong while the ball is in the air.
+    `control` holds the squares that each team controls, see space.py. It is empty when
+    only one team is seen.
     """
 
     people: list[Person]
@@ -88,6 +98,7 @@ class FrameAnalysis:
     ball_position: Position | None = None
     to_pitch: np.ndarray | None = None
     team_with_ball: Team | None = None
+    control: dict[Team, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -153,6 +164,8 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
     )
     outfield = {i: team for i, team in teams.items() if roles[i] is Role.PLAYER}
     marking = find_marking(places, outfield, teams_with_ball, video.fps)
+    seen = Counter(person.track_id for observation in observations for person in observation.people)
+    real_ids = {i for i in teams if seen[i] >= MIN_SEEN_SECONDS * video.fps}
     frames = [
         FrameAnalysis(
             people=[
@@ -177,7 +190,44 @@ def analyze_clip(video: VideoInfo, observations: list[FrameObservation]) -> Clip
             zip(observations, ball, homographies, strict=True)
         )
     ]
+    frames = [add_space(frame, (video.width, video.height), real_ids) for frame in frames]
     return ClipAnalysis(video, {team: to_hex(color) for team, color in team_colors.items()}, frames)
+
+
+def add_space(
+    frame: FrameAnalysis, frame_size: tuple[int, int], real_ids: Collection[int]
+) -> FrameAnalysis:
+    """Add which squares each team controls, and how much space each player has.
+
+    `real_ids` are the players to include, without the ones that are likely a mistake.
+    """
+    players = [
+        person
+        for person in frame.people
+        if person.track_id in real_ids and person.position is not None
+    ]
+    if frame.to_pitch is None or len({person.team for person in players}) < 2:
+        return frame
+
+    visible = visible_squares(frame.to_pitch, frame_size)
+    distances = distances_to_squares(
+        np.array([person.position for person in players]),
+        np.array([person.velocity or (0.0, 0.0) for person in players]),
+    )
+    in_team = {team: np.array([person.team is team for person in players]) for team in Team}
+    space = {
+        person.track_id: free_space(own, distances[~in_team[person.team]], visible)
+        for person, own in zip(players, distances, strict=True)
+        if person.team is not None
+    }
+    return replace(
+        frame,
+        people=[replace(person, space=space.get(person.track_id)) for person in frame.people],
+        control={
+            team: controlled_squares(distances[members], distances[~members], visible)
+            for team, members in in_team.items()
+        },
+    )
 
 
 def outfield_teams(
@@ -392,5 +442,6 @@ def _person_to_dict(person: Person) -> dict[str, Any]:
         "position": _pair_to_list(person.position),
         "velocity": _pair_to_list(person.velocity),
         "marking": person.marking,
+        "space": person.space,
         "speed": None if person.speed is None else round(person.speed, 2),
     }
